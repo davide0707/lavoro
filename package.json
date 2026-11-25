@@ -1,0 +1,19 @@
+{
+  "name": "turni-ufficio",
+  "version": "0.1.0",
+  "description": "Gestione settimane tipo, assenze e numero verde per l'ufficio",
+  "private": true,
+  "type": "commonjs",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test --no-warnings \"test/**/*.test.js\"",
+    "crea-admin": "node src/cli.js crea-admin",
+    "reimposta-password": "node src/cli.js reimposta-password",
+    "seed": "node src/cli.js seed",
+    "dati-demo": "node src/cli.js dati-demo",
+    "backup": "node src/cli.js backup",
+    "verifica-registro": "node src/cli.js verifica-registro"
+  },
+  "license": "UNLICENSED"
+}

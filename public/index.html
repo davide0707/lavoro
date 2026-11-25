@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Turni ufficio</title>
+  <link rel="stylesheet" href="/stile.css">
+</head>
+<body>
+  <aside id="barra">
+    <div class="marchio">Turni ufficio</div>
+    <nav id="menu"></nav>
+  </aside>
+  <header id="intestazione">
+    <button id="apri-menu" type="button" aria-label="Apri il menu" aria-expanded="false">☰</button>
+    <input id="cerca" type="search" placeholder="Cerca nella schermata corrente   ( / )" autocomplete="off" aria-label="Ricerca globale">
+    <span class="tasti"><kbd>/</kbd> cerca <kbd>Esc</kbd> pulisci <kbd>Alt</kbd>+<kbd>1-8</kbd> sezioni</span>
+    <span id="modo-prova" class="badge no" hidden title="Modalità di prova: il codice 000000 vale come verifica a due passaggi. Solo su questo computer, mai online.">Modalità di prova</span>
+    <span id="utente"></span>
+    <button id="testo" type="button" aria-pressed="false" title="Ingrandisci il testo"><span aria-hidden="true">A</span><span class="piu" aria-hidden="true">+</span><span class="solo-lettori">Testo grande</span></button>
+    <button id="tema" type="button" title="Cambia tema">Tema</button>
+    <button id="esci" type="button">Esci</button>
+  </header>
+  <nav id="schede"></nav>
+  <main id="app"></main>
+  <aside id="cassetto" hidden></aside>
+  <div id="messaggio" role="alert" hidden></div>
+  <script src="/app.js"></script>
+</body>
+</html>

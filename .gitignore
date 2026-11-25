@@ -1,0 +1,12 @@
+node_modules/
+data/
+backup/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+.env
+# file con dati reali del personale: non vanno mai su GitHub
+*.xlsx
+*.xls
+*.pdf
+!docs/*.pdf
