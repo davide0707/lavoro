@@ -9,6 +9,7 @@ const X = require('../src/servizi/excel');
 const { LimitatoreTentativi, codiceTotp } = require('../src/sicurezza');
 
 const { aggiungiGiorni } = require('../src/domain/ciclo');
+const { nomeFestivo } = require('../src/domain/festivi');
 const PW = 'ViolinoRosso4719';
 const domani = () => { const d = new Date(); d.setUTCDate(d.getUTCDate() + 1); while ([0, 6].includes(d.getUTCDay())) d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); };
 
@@ -120,13 +121,15 @@ test('richieste di più giorni: si decidono insieme; il "no" porta una nota; la 
   AS.decidiRichiesta(db, admin, richiestaO2.id, false, 'serve la copertura del pomeriggio');
   const vista = AS.elencoAssenze(db, o2, { da: d1, a: d1 });
   assert.deepEqual(vista.map((x) => [x.stato, x.motivazione]), [['rifiutata', 'serve la copertura del pomeriggio']]);
-  assert.equal(codiceErrore(() => AS.decidiRichiesta(db, admin, richiestaO2.id, true, '')), 'NON_TROVATA');
+  // una richiesta già decisa non si decide di nuovo: l'errore dice chi l'ha decisa (prima era «non trovata»)
+  assert.equal(codiceErrore(() => AS.decidiRichiesta(db, admin, richiestaO2.id, true, '')), 'GIA_DECISA');
   // la coordinatrice annulla un'assenza già approvata; l'operatore non può annullare quelle degli altri
   const idO1 = AS.elencoAssenze(db, admin, { da: d1, a: d1 }).find((x) => x.operatore_id === o1.operatore_id).id;
   assert.equal(codiceErrore(() => AS.annullaAssenza(db, o2, idO1)), 'NON_TROVATA');
   AS.annullaAssenza(db, admin, idO1);
   assert.equal(AS.elencoAssenze(db, admin, { da: d1, a: d1 }).length, 0);
-  assert.deepEqual(AS.elencoAssenze(db, o1, { da: d1, a: d1 }).map((x) => [x.stato, x.motivazione]), [['rifiutata', 'annullata dalla coordinatrice']]);
+  // con due coordinatori il testo non dice più «la coordinatrice»: chi è stato lo dice l'avviso
+  assert.deepEqual(AS.elencoAssenze(db, o1, { da: d1, a: d1 }).map((x) => [x.stato, x.motivazione]), [['rifiutata', 'annullata dal coordinamento']]);
   assert.equal(codiceErrore(() => AS.annullaAssenza(db, admin, idO1)), 'NON_TROVATA');
   assert.deepEqual(verificaRegistro(db), { ok: true });
 });
@@ -584,7 +587,9 @@ test('avviso a chi sostituisce: se la decisione viene annullata prima sparisce, 
   // annullata prima che l'operatore la veda: l'avviso sparisce e non lo disturbo
   P.annullaDecisione(db, admin, decidi(ops[2]).id);
   assert.deepEqual(N.notificheNonLette(db, o2), []);
-  assert.equal(db.prepare('SELECT COUNT(*) n FROM notifiche').get().n, 0);
+  // resta solo l'avviso all'assente che la sua assenza è stata inserita
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM notifiche WHERE tipo LIKE 'sostituzione%'").get().n, 0);
+  assert.deepEqual(db.prepare('SELECT operatore_id, tipo FROM notifiche').all().map((x) => [x.operatore_id, x.tipo]), [[ops[0], 'assenza_inserita']]);
   // annullata dopo che l'ha vista: riceve l'avviso che non la deve più fare
   const dec = decidi(ops[2]);
   N.segnaNotificheLette(db, o2, N.notificheNonLette(db, o2).map((x) => x.id));
@@ -663,7 +668,9 @@ test('privacy: i motivi di salute vengono rifiutati, quelli neutri vanno bene', 
   }
   assert.equal(db.prepare('SELECT COUNT(*) n FROM assenze').get().n, 0, 'non è stato salvato niente');
   for (const [i, motivo] of ['Ferie', 'Permesso', 'Assenza', 'Altro: vado dal dentista', 'visita parenti'].entries()) {
-    const giorno = aggiungiGiorni(d, i * 7);
+    // salto le feste: in un giorno di chiusura l'assenza non si segna (il test cade su Natale a dicembre)
+    let giorno = aggiungiGiorni(d, i * 7);
+    while (nomeFestivo(giorno) || require('../src/domain/ciclo').giornoSettimana(giorno) > 4) giorno = aggiungiGiorni(giorno, 1);
     assert.doesNotThrow(() => AS.segnaAssenzaOperatore(db, o1, { data: giorno, tipo: 'M', motivo }), motivo);
   }
 });

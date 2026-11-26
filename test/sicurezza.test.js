@@ -91,7 +91,7 @@ test('richieste malformate: errori chiari, mai un errore interno', async () => {
   assert.equal((await post(json({ login: 'a', password: 'b' }), { 'Content-Type': 'text/plain' })).stato, 415);
   // indirizzi strani
   assert.equal((await chiedi(porta, { percorso: '/' + 'a'.repeat(3000) })).stato, 414);
-  for (const p of ['/.env', '/%2e%2e/src/db.js', '/..%2fpackage.json', '/app.js%00', '/index.html/', '/src/db.js']) assert.ok([404, 400].includes((await chiedi(porta, { percorso: p })).stato), p);
+  for (const p of ['/.env', '/%2e%2e/src/db.js', '/..%2fpackage.json', '/base.js%00', '/index.html/', '/src/db.js']) assert.ok([404, 400].includes((await chiedi(porta, { percorso: p })).stato), p);
   assert.equal((await chiedi(porta, { metodo: 'PUT', percorso: '/' })).stato, 405);
   assert.equal((await chiedi(porta, { percorso: '/stile.css' })).stato, 200);
   chiudi();

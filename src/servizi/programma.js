@@ -3,6 +3,7 @@
 const { ErroreApp } = require('../errori');
 const { trans, registra, impostazioni } = require('../db');
 const { richiediAdmin, VISIBILI_OPERATORE, ANNULLATA_DA_OPERATORE } = require('./assenze');
+const { operatoreSessione, coordinatoreDi } = require('./ruoli');
 const { applicaSostituzione, togliCopertura } = require('./coperture');
 const { statoAvviso } = require('./notifiche');
 const { motivoChiusura } = require('./calendario');
@@ -23,20 +24,28 @@ const oreValide = (x) => Number.isFinite(x) && x >= 0 && Math.abs(Math.round(x *
 function elencoOperatori(db, sess, { inattivi = false } = {}) {
   richiediAdmin(sess);
   // invito_scade = quando scade l'invito dato e non ancora usato (null se non ce n'è)
+  // coordinatore = 'relativo' se questa riga è il coordinatore relativo nei turni (il suo accesso si gestisce da «Coordinatori»)
   return db
     .prepare(
       `SELECT o.*, (SELECT 1 FROM utenti u WHERE u.operatore_id = o.id) AS registrato,
               (SELECT MAX(i.scade_il) FROM inviti i WHERE i.operatore_id = o.id AND i.usato_il IS NULL AND i.scade_il > ?) AS invito_scade,
-              (SELECT COUNT(*) FROM assegnazioni a WHERE a.operatore_id = o.id) AS incarichi
+              (SELECT COUNT(*) FROM assegnazioni a WHERE a.operatore_id = o.id) AS incarichi,
+              (SELECT u.livello FROM utenti u WHERE u.operatore_id = o.id AND u.ruolo = 'admin') AS coordinatore
        FROM operatori o WHERE attivo = ? ORDER BY COALESCE(posizione, 999), nome, id`
     )
     .all(Date.now(), inattivi ? 0 : 1);
+}
+
+// il codice di un operatore diventa il suo nome utente: non può essere quello di un account che c'è già (per esempio un coordinatore)
+function codiceLibero(db, codice) {
+  if (db.prepare('SELECT 1 FROM utenti WHERE login = ?').get(codice.toLowerCase())) throw new ErroreApp('CODICE_USATO', 'Codice già in uso', 409);
 }
 
 function creaOperatore(db, sess, { nome, codice, posizione, in_rotazione }) {
   richiediAdmin(sess);
   if (typeof nome !== 'string' || nome.trim().length < 2 || nome.length > 80) throw new ErroreApp('DATI_NON_VALIDI', 'Il nome deve avere da 2 a 80 caratteri (per esempio «Mario Rossi»)');
   if (!/^[A-Za-z0-9._-]{2,20}$/.test(codice ?? '')) throw new ErroreApp('DATI_NON_VALIDI', 'Codice non valido (2-20 caratteri, lettere e cifre)');
+  codiceLibero(db, codice);
   try {
     const r = db
       .prepare('INSERT INTO operatori(nome, ruolo, codice, posizione, in_rotazione) VALUES (?,?,?,?,?)')
@@ -60,6 +69,7 @@ function aggiornaOperatore(db, sess, id, { nome, codice, posizione, in_rotazione
     // il codice è anche il login: dopo la registrazione non lo lascio cambiare
     if (db.prepare('SELECT 1 FROM utenti WHERE operatore_id = ?').get(id)) throw new ErroreApp('CODICE_BLOCCATO', 'Il codice non si può cambiare dopo la registrazione', 409);
     if (!/^[A-Za-z0-9._-]{2,20}$/.test(codice)) throw new ErroreApp('DATI_NON_VALIDI', 'Codice non valido (2-20 caratteri, lettere e cifre)');
+    codiceLibero(db, codice);
     nuovoCodice = codice.toLowerCase();
   }
   if (in_rotazione != null && typeof in_rotazione !== 'boolean') throw new ErroreApp('DATI_NON_VALIDI', 'Valore non valido per la rotazione');
@@ -76,40 +86,46 @@ function aggiornaOperatore(db, sess, id, { nome, codice, posizione, in_rotazione
 
 // disattivare un operatore = nasconderlo senza cancellare niente: assenze, sostituzioni e conteggi restano nello storico.
 // Non può più entrare, non compare più nelle proposte e le sostituzioni future che doveva fare tornano da decidere.
+// Se è il coordinatore relativo nei turni, esce solo dai turni: come coordinatore continua a entrare.
 function impostaAttivo(db, sess, id, attivo) {
   richiediAdmin(sess);
   if (typeof attivo !== 'boolean') throw new ErroreApp('DATI_NON_VALIDI', 'Valore non valido');
-  return trans(db, () => {
-    const op = db.prepare('SELECT * FROM operatori WHERE id = ?').get(id);
-    if (!op) throw new ErroreApp('OPERATORE_INESISTENTE', 'Operatore non trovato', 404);
-    const incarichi = db.prepare('SELECT COUNT(*) n FROM assegnazioni WHERE operatore_id = ?').get(id).n;
-    if (Boolean(op.attivo) === attivo) return { ok: true, decisioni_tolte: [], incarichi_in_griglia: incarichi };
-    if (attivo) {
-      db.prepare('UPDATE operatori SET attivo = 1 WHERE id = ?').run(id);
-      registra(db, sess.utente_id, 'operatore_riattivato', { id });
-      return { ok: true, decisioni_tolte: [], incarichi_in_griglia: incarichi };
-    }
-    db.prepare('UPDATE operatori SET attivo = 0 WHERE id = ?').run(id);
-    // non può più entrare: chiudo le sessioni e annullo gli inviti non usati
-    db.prepare('DELETE FROM sessioni WHERE utente_id IN (SELECT id FROM utenti WHERE operatore_id = ?)').run(id);
-    db.prepare('UPDATE inviti SET scade_il = 0 WHERE operatore_id = ? AND usato_il IS NULL').run(id);
-    // le richieste ancora in attesa non hanno più senso
-    db.prepare("UPDATE assenze SET stato = 'rifiutata', motivazione = 'Operatore disattivato', deciso_da = ?, deciso_il = ? WHERE operatore_id = ? AND stato = 'in_attesa_admin'")
-      .run(sess.utente_id, Date.now(), id);
-    // decisioni da oggi in poi dove era il sostituto, oppure l'assente: tornano da decidere (o spariscono)
-    const nome = (x) => db.prepare('SELECT nome FROM operatori WHERE id = ?').get(x)?.nome ?? null;
-    const ids = db.prepare(`SELECT DISTINCT c.id FROM coperture c LEFT JOIN sostituzioni s ON s.copertura_id = c.id
-      WHERE c.data >= ? AND (c.operatore_assente_id = ? OR s.operatore_id = ?)`).all(oggi(), id, id);
-    const tolte = [];
-    for (const { id: cid } of ids) {
-      const c = db.prepare('SELECT * FROM coperture WHERE id = ?').get(cid);
-      const sostituti = db.prepare('SELECT operatore_id FROM sostituzioni WHERE copertura_id = ?').all(cid).map((x) => nome(x.operatore_id));
-      tolte.push({ data: c.data, fascia: c.fascia, tipo: c.tipo, etichetta: c.etichetta, assente: nome(c.operatore_assente_id), sostituto: sostituti.join(', ') || null });
-      togliCopertura(db, sess.utente_id, c, 'operatore disattivato', 'decisione_cambiata');
-    }
-    registra(db, sess.utente_id, 'operatore_disattivato', { id, decisioni_tolte: tolte.length, incarichi_in_griglia: incarichi });
-    return { ok: true, decisioni_tolte: tolte, incarichi_in_griglia: incarichi };
-  });
+  return trans(db, () => cambiaAttivo(db, sess.utente_id, id, attivo));
+}
+
+// va chiamata dentro una transazione (la usa anche l'interruttore «Partecipo ai turni»)
+function cambiaAttivo(db, utenteId, id, attivo) {
+  const op = db.prepare('SELECT * FROM operatori WHERE id = ?').get(id);
+  if (!op) throw new ErroreApp('OPERATORE_INESISTENTE', 'Operatore non trovato', 404);
+  const incarichi = db.prepare('SELECT COUNT(*) n FROM assegnazioni WHERE operatore_id = ?').get(id).n;
+  if (Boolean(op.attivo) === attivo) return { ok: true, decisioni_tolte: [], incarichi_in_griglia: incarichi };
+  if (attivo) {
+    // un coordinatore disattivato non torna nei turni da qui: prima va riattivato
+    if (coordinatoreDi(db, id)?.attivo === 0) throw new ErroreApp('COORDINATORE_DISATTIVATO', 'Questa persona è un coordinatore disattivato: prima riattivala da «Coordinatori»', 409);
+    db.prepare('UPDATE operatori SET attivo = 1 WHERE id = ?').run(id);
+    registra(db, utenteId, 'operatore_riattivato', { id });
+    return { ok: true, decisioni_tolte: [], incarichi_in_griglia: incarichi };
+  }
+  db.prepare('UPDATE operatori SET attivo = 0 WHERE id = ?').run(id);
+  // non può più entrare: chiudo le sessioni e annullo gli inviti non usati (un coordinatore invece continua a entrare)
+  db.prepare("DELETE FROM sessioni WHERE utente_id IN (SELECT id FROM utenti WHERE operatore_id = ? AND ruolo = 'operatore')").run(id);
+  db.prepare('UPDATE inviti SET scade_il = 0 WHERE operatore_id = ? AND usato_il IS NULL').run(id);
+  // le richieste ancora in attesa non hanno più senso
+  db.prepare("UPDATE assenze SET stato = 'rifiutata', motivazione = 'Operatore disattivato', deciso_da = ?, deciso_il = ? WHERE operatore_id = ? AND stato = 'in_attesa_admin'")
+    .run(utenteId, Date.now(), id);
+  // decisioni da oggi in poi dove era il sostituto, oppure l'assente: tornano da decidere (o spariscono)
+  const nome = (x) => db.prepare('SELECT nome FROM operatori WHERE id = ?').get(x)?.nome ?? null;
+  const ids = db.prepare(`SELECT DISTINCT c.id FROM coperture c LEFT JOIN sostituzioni s ON s.copertura_id = c.id
+    WHERE c.data >= ? AND (c.operatore_assente_id = ? OR s.operatore_id = ?)`).all(oggi(), id, id);
+  const tolte = [];
+  for (const { id: cid } of ids) {
+    const c = db.prepare('SELECT * FROM coperture WHERE id = ?').get(cid);
+    const sostituti = db.prepare('SELECT operatore_id FROM sostituzioni WHERE copertura_id = ?').all(cid).map((x) => nome(x.operatore_id));
+    tolte.push({ data: c.data, fascia: c.fascia, tipo: c.tipo, etichetta: c.etichetta, assente: nome(c.operatore_assente_id), sostituto: sostituti.join(', ') || null });
+    togliCopertura(db, utenteId, c, 'operatore disattivato', 'decisione_cambiata');
+  }
+  registra(db, utenteId, 'operatore_disattivato', { id, decisioni_tolte: tolte.length, incarichi_in_griglia: incarichi });
+  return { ok: true, decisioni_tolte: tolte, incarichi_in_griglia: incarichi };
 }
 
 // impostazioni che si possono cambiare, con un messaggio comprensibile se il valore non va
@@ -249,9 +265,9 @@ function impostaCella(db, sess, c) {
   });
 }
 
-// i miei incarichi
+// i miei incarichi (operatore, o coordinatore relativo che partecipa ai turni)
 function mieiIncarichi(db, sess, da) {
-  if (sess.ruolo !== 'operatore' || !sess.operatore_id) throw new ErroreApp('NON_AUTORIZZATO', 'Non autorizzato', 403);
+  const opId = operatoreSessione(db, sess);
   // la data arriva dall'indirizzo: se non è valida rispondo con un errore chiaro e non con un errore interno
   try { parseData(da); } catch { throw new ErroreApp('DATA_NON_VALIDA', 'Data non valida'); }
   const imp = impostazioni(db);
@@ -264,16 +280,16 @@ function mieiIncarichi(db, sess, da) {
     const chiuso = motivoChiusura(db, data);
     const base = chiuso ? [] : db
       .prepare('SELECT fascia, tipo, etichetta, ore FROM assegnazioni WHERE settimana_tipo=? AND giorno=? AND operatore_id=? ORDER BY fascia')
-      .all(sett, g, sess.operatore_id);
+      .all(sett, g, opId);
     const sost = chiuso ? [] : db
       .prepare('SELECT fascia, tipo, etichetta, ore FROM sostituzioni WHERE data=? AND operatore_id=? ORDER BY fascia')
-      .all(data, sess.operatore_id);
+      .all(data, opId);
     const assenze = db
       .prepare(`SELECT a.id, a.tipo, a.stato, a.motivo, a.gruppo, CASE WHEN a.stato = 'rifiutata' THEN a.motivazione END AS motivazione FROM assenze a WHERE a.operatore_id=? AND a.data=? AND ${VISIBILI_OPERATORE} ORDER BY a.id`)
-      .all(sess.operatore_id, data, ANNULLATA_DA_OPERATORE);
+      .all(opId, data, ANNULLATA_DA_OPERATORE);
     giorni.push({ data, giorno: g, settimana_tipo: sett, incarichi: base, sostituzioni: sost, assenze, chiuso });
   }
-  const nome = db.prepare('SELECT nome FROM operatori WHERE id = ?').get(sess.operatore_id)?.nome ?? '';
+  const nome = db.prepare('SELECT nome FROM operatori WHERE id = ?').get(opId)?.nome ?? '';
   return { nome, settimana_tipo: giorni[0].settimana_tipo, giorni };
 }
 
@@ -735,11 +751,13 @@ function decidiRotazione(db, sess, id, { azione }) {
   });
 }
 
+// nome e livello dicono chi ha fatto la modifica (per gli operatori il nome è quello in griglia)
 function registroModifiche(db, sess, limite = 200) {
   richiediAdmin(sess);
   return db
     .prepare(
-      `SELECT r.id, r.ts, r.azione, r.dettaglio, u.login FROM registro r LEFT JOIN utenti u ON u.id = r.utente_id
+      `SELECT r.id, r.ts, r.azione, r.dettaglio, u.login, COALESCE(u.nome, o.nome, u.login) AS nome, u.livello
+       FROM registro r LEFT JOIN utenti u ON u.id = r.utente_id LEFT JOIN operatori o ON o.id = u.operatore_id
        ORDER BY r.id DESC LIMIT ?`
     )
     .all(Math.min(Number(limite) || 200, 1000));
@@ -747,7 +765,7 @@ function registroModifiche(db, sess, limite = 200) {
 
 module.exports = {
   aggiornaOperatore,
-  REGOLE_IMPOSTAZIONI, elencoOperatori, creaOperatore, impostaAttivo, controlliGriglia, aggiornaImpostazioni, griglia, impostaCella, mieiIncarichi,
+  REGOLE_IMPOSTAZIONI, elencoOperatori, creaOperatore, impostaAttivo, cambiaAttivo, controlliGriglia, aggiornaImpostazioni, griglia, impostaCella, mieiIncarichi,
   riepilogoConteggi, proposteGiorno, decidiProposta, incarichiScoperti, annullaDecisione, cambiamentiSettimana, modificheSettimanaTipo, proponiRotazione, decidiRotazione, registroModifiche,
   TIPI,
 };

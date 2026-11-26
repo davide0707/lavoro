@@ -122,6 +122,10 @@ const ROTTE = [
   ['GET', '/api/griglia-controlli', 'admin'], ['POST', '/api/operatori/1/attivo', 'admin'],
   ['GET', '/api/chiusure?da=2026-12-01&a=2026-12-31', 'comune'], ['POST', '/api/chiusure', 'admin'], ['DELETE', '/api/chiusure/2026-12-24', 'admin'],
   ['GET', '/api/esporta.xlsx', 'admin'], ['GET', '/api/modello.xlsx', 'admin'], ['POST', '/api/dati-demo', 'admin'], ['POST', '/api/importa', 'admin'],
+  // coordinatori (qui l'admin è l'assoluto; i permessi del relativo sono in penetrazione-ruoli.test.js)
+  ['GET', '/api/coordinatori', 'admin'], ['POST', '/api/coordinatori/inviti', 'admin'], ['DELETE', '/api/coordinatori/inviti/1', 'admin'],
+  ['POST', '/api/coordinatori/1/attivo', 'admin'], ['POST', '/api/coordinatori/1/accesso', 'admin'], ['POST', '/api/coordinatori/1/calendario', 'admin'],
+  ['PUT', '/api/coordinatori/1', 'admin'], ['POST', '/api/io/calendario', 'admin'], ['GET', '/api/richieste?decise=1', 'admin'],
 ];
 const cambiaDati = (m) => m !== 'GET';
 
@@ -360,7 +364,8 @@ test('PEN input: indirizzi con numeri enormi o negativi non danno errore 500', a
   const adm = amb.client();
   await entraAdmin(adm);
   for (const n of ['0', '-1', '99999999999999999999', '1e9', '0x10']) {
-    for (const [m, base] of [['DELETE', '/api/assenze/'], ['DELETE', '/api/coperture/'], ['POST', '/api/richieste/'], ['POST', '/api/proposte/'], ['POST', '/api/rotazione/'], ['PUT', '/api/operatori/']]) {
+    for (const [m, base] of [['DELETE', '/api/assenze/'], ['DELETE', '/api/coperture/'], ['POST', '/api/richieste/'], ['POST', '/api/proposte/'], ['POST', '/api/rotazione/'], ['PUT', '/api/operatori/'],
+      ['PUT', '/api/coordinatori/'], ['DELETE', '/api/coordinatori/inviti/']]) {
       const r = await adm(m, base + n, {});
       assert.ok(r.stato < 500, `${m} ${base}${n} -> ${r.stato}`);
     }
@@ -374,7 +379,7 @@ test('PEN input: indirizzi con numeri enormi o negativi non danno errore 500', a
 test('PEN file: nessun modo di uscire dalla cartella pubblica o di leggere codice, database, segreti', async () => {
   const amb = await avvia();
   const vietati = ['/../package.json', '/..%2fpackage.json', '/%2e%2e/package.json', '/%2e%2e%2fpackage.json', '/..%5cpackage.json', '/..\\package.json', '/%252e%252e/package.json',
-    '//etc/passwd', '/\\..\\..\\windows\\win.ini', '/app.js::$DATA', '/app.js.', '/app.js%20', '/APP.JS', '/App.Js', '/index.html/', '/.env', '/.git/config', '/src/server.js', '/../src/db.js',
+    '//etc/passwd', '/\\..\\..\\windows\\win.ini', '/base.js::$DATA', '/base.js.', '/base.js%20', '/BASE.JS', '/Base.Js', '/index.html/', '/.env', '/.git/config', '/src/server.js', '/../src/db.js',
     '/data/turni.sqlite', '/package.json', '/README.md', '/docs/SICUREZZA.md', '/test/http.test.js', '/stile.css%00.png', '/..%c0%afpackage.json', '/%c0%ae%c0%ae/package.json',
     '/public/../package.json', '/./../package.json', '/%2e/%2e%2e/package.json', '/node_modules/', '/backup/', '/Dockerfile', '/.dockerignore', '/.gitignore'];
   for (const p of vietati) {
@@ -384,11 +389,11 @@ test('PEN file: nessun modo di uscire dalla cartella pubblica o di leggere codic
     assert.doesNotMatch(raw, /require\(|DatabaseSync|"name": "turni-ufficio"/, `${p} lascia vedere codice`);
   }
   // quelli che servono davvero
-  for (const p of ['/', '/index.html', '/app.js', '/stile.css']) assert.equal((await fetch(amb.base + p)).status, 200, p);
+  for (const p of ['/', '/index.html', '/base.js', '/stile.css']) assert.equal((await fetch(amb.base + p)).status, 200, p);
   // metodi strani sui file
   for (const m of ['POST', 'PUT', 'DELETE', 'PATCH', 'TRACE', 'HEAD', 'OPTIONS']) {
-    const raw = await grezza(amb.porta, `${m} /app.js HTTP/1.1\r\nHost: 127.0.0.1:${amb.porta}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`);
-    assert.ok([404, 405, 501].includes(codiceDi(raw)), `${m} /app.js -> ${codiceDi(raw)}`);
+    const raw = await grezza(amb.porta, `${m} /base.js HTTP/1.1\r\nHost: 127.0.0.1:${amb.porta}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`);
+    assert.ok([404, 405, 501].includes(codiceDi(raw)), `${m} /base.js -> ${codiceDi(raw)}`);
   }
   amb.chiudi();
 });
@@ -396,7 +401,7 @@ test('PEN file: nessun modo di uscire dalla cartella pubblica o di leggere codic
 test('PEN file: tutte le risposte portano le intestazioni di sicurezza', async () => {
   const amb = await avvia();
   const attese = ['content-security-policy', 'x-content-type-options', 'x-frame-options', 'referrer-policy', 'cross-origin-opener-policy', 'cross-origin-resource-policy', 'permissions-policy', 'cache-control'];
-  for (const p of ['/', '/app.js', '/stile.css', '/api/io', '/api/non-esiste', '/non-esiste.png']) {
+  for (const p of ['/', '/base.js', '/stile.css', '/api/io', '/api/non-esiste', '/non-esiste.png']) {
     const r = await fetch(amb.base + p);
     for (const h of attese) assert.ok(r.headers.get(h), `${p}: manca ${h}`);
     assert.equal(r.headers.get('x-powered-by'), null);
@@ -825,7 +830,9 @@ test('PEN avvio: la modalità locale non parte fuori da questo computer né in p
 test('PEN registro: modificare o cancellare righe è impossibile e la manomissione si scopre', () => {
   const db = apri(':memory:');
   A.creaAdmin(db, 'coordinatrice', PW);
-  A.creaAdmin(db, 'seconda', 'GattoBlu-Nuvola8264');
+  // un secondo coordinatore assoluto non si crea: la seconda riga del registro la scrivo con un'altra azione
+  assert.throws(() => A.creaAdmin(db, 'seconda', 'GattoBlu-Nuvola8264'), /già il coordinatore assoluto/);
+  require('../src/db').registra(db, null, 'prova', { login: 'seconda' });
   assert.throws(() => db.prepare("UPDATE registro SET azione = 'x'").run(), /non modificabile/);
   assert.throws(() => db.prepare('DELETE FROM registro').run(), /non modificabile/);
   assert.deepEqual(verificaRegistro(db), { ok: true });

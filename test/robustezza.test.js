@@ -254,6 +254,22 @@ function controllaRegole(db, imp) {
     if (s.tipo !== 'VERDE' && doppie.has(k)) guai.push(`sostituzione doppia ${k}`);
     doppie.add(k);
   }
+  // 9. avvisi di esito: ogni assenza sta al massimo in un avviso per tipo, e solo in quelli del suo operatore
+  const inAvviso = new Map();
+  for (const n of db.prepare("SELECT operatore_id, tipo, dettaglio FROM notifiche WHERE tipo NOT LIKE 'sostituzione%'").all()) {
+    for (const g of JSON.parse(n.dettaglio).giorni) {
+      const k = `${n.tipo}|${g.id}`;
+      if (inAvviso.has(k)) guai.push(`l'assenza ${g.id} è in due avvisi «${n.tipo}»`);
+      inAvviso.set(k, true);
+      if (db.prepare('SELECT operatore_id FROM assenze WHERE id = ?').get(g.id)?.operatore_id !== n.operatore_id) guai.push(`avviso «${n.tipo}» all'operatore ${n.operatore_id} per l'assenza ${g.id} di un altro`);
+    }
+  }
+  // 10. e ogni esito deciso da un coordinatore ha il suo avviso: approvata, inserita a mano, annullata dal coordinamento
+  for (const a of db.prepare("SELECT id, origine, stato, motivazione FROM assenze WHERE deciso_da IS NOT NULL").all()) {
+    const atteso = a.stato === 'approvata' ? (a.origine === 'admin' ? 'assenza_inserita' : 'richiesta_approvata')
+      : a.motivazione === 'annullata dal coordinamento' ? 'assenza_annullata' : null;
+    if (atteso && !inAvviso.has(`${atteso}|${a.id}`)) guai.push(`all'assenza ${a.id} (${a.stato}) manca l'avviso «${atteso}»`);
+  }
   return guai;
 }
 
@@ -357,8 +373,10 @@ test('sostituzioni: se chi era stato scelto come sostituto risulta assente, la d
     assert.equal(db.prepare('SELECT COUNT(*) n FROM coperture').get().n, 0);
     assert.equal(db.prepare('SELECT reception FROM conteggi WHERE operatore_id = ?').get(ops[1]).reception, 0, 'il conteggio per la rotazione è tornato indietro');
     assert.equal(P.proposteGiorno(db, admin, lun).voci.length, 1, "l'incarico di Op 1 è di nuovo da decidere");
-    // chi aveva visto l'avviso riceve "non devi più farlo"
-    assert.deepEqual(N.notificheNonLette(db, sess).map((x) => x.tipo), ['sostituzione_tolta']);
+    // chi aveva visto l'avviso riceve "non devi più farlo" (e, a parte, l'esito della sua assenza)
+    const nuove = N.notificheNonLette(db, sess).map((x) => x.tipo);
+    assert.deepEqual(nuove.filter((t) => t.startsWith('sostituzione')), ['sostituzione_tolta']);
+    assert.deepEqual(nuove.filter((t) => !t.startsWith('sostituzione')), [via === 'inserita dalla coordinatrice' ? 'assenza_inserita' : 'richiesta_approvata']);
     // la richiesta di un'altra fascia non tocca la decisione
   }
   // un'assenza solo del pomeriggio non toglie un incarico del mattino
@@ -526,8 +544,13 @@ test('database: un file creato dalla versione precedente (senza le colonne e le 
     v.exec(`CREATE TABLE operatori (id INTEGER PRIMARY KEY, nome TEXT NOT NULL, ruolo TEXT NOT NULL DEFAULT 'operatore', codice TEXT NOT NULL UNIQUE, posizione INTEGER, in_rotazione INTEGER NOT NULL DEFAULT 1, attivo INTEGER NOT NULL DEFAULT 1);
       CREATE TABLE assenze (id INTEGER PRIMARY KEY, operatore_id INTEGER NOT NULL, data TEXT NOT NULL, tipo TEXT NOT NULL, stato TEXT NOT NULL, oltre_massimale INTEGER NOT NULL DEFAULT 0, motivazione TEXT, origine TEXT NOT NULL DEFAULT 'operatore', creato_il INTEGER NOT NULL, deciso_da INTEGER, deciso_il INTEGER);
       CREATE TABLE sessioni (token_hash TEXT PRIMARY KEY, utente_id INTEGER NOT NULL, csrf TEXT NOT NULL, mfa_ok INTEGER NOT NULL DEFAULT 0, scade_il INTEGER NOT NULL);
+      CREATE TABLE utenti (id INTEGER PRIMARY KEY, ruolo TEXT NOT NULL CHECK (ruolo IN ('admin','operatore')), login TEXT NOT NULL UNIQUE, operatore_id INTEGER UNIQUE REFERENCES operatori(id), pw_hash TEXT NOT NULL, totp_segreto TEXT, totp_attivo INTEGER NOT NULL DEFAULT 0, tentativi_falliti INTEGER NOT NULL DEFAULT 0, bloccato_fino INTEGER NOT NULL DEFAULT 0, creato_il INTEGER NOT NULL);
+      CREATE TABLE notifiche (id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, operatore_id INTEGER NOT NULL REFERENCES operatori(id), tipo TEXT NOT NULL CHECK (tipo IN ('sostituzione_assegnata','sostituzione_tolta')), dettaglio TEXT NOT NULL, sostituzione_id INTEGER, letto_il INTEGER);
       INSERT INTO operatori(nome, codice, posizione) VALUES ('Mario', 'mario', 1), ('Anna', 'anna', 2);
-      INSERT INTO assenze(operatore_id, data, tipo, stato, creato_il) VALUES (1, '2026-12-01', 'GIORNO', 'approvata', 1);`);
+      INSERT INTO assenze(operatore_id, data, tipo, stato, creato_il) VALUES (1, '2026-12-01', 'GIORNO', 'approvata', 1);
+      INSERT INTO utenti(ruolo, login, pw_hash, creato_il) VALUES ('admin', 'coordinatrice', 'x', 1);
+      INSERT INTO utenti(ruolo, login, operatore_id, pw_hash, creato_il) VALUES ('operatore', 'mario', 1, 'y', 2);
+      INSERT INTO notifiche(ts, operatore_id, tipo, dettaglio, sostituzione_id) VALUES (1, 2, 'sostituzione_assegnata', '{"data":"2099-01-05","fascia":"M"}', 7);`);
     v.close();
     const db = apri(file);
     assert.equal(db.prepare('SELECT COUNT(*) n FROM operatori').get().n, 2);
@@ -535,10 +558,16 @@ test('database: un file creato dalla versione precedente (senza le colonne e le 
     for (const col of ['motivo', 'gruppo']) assert.ok(db.prepare('PRAGMA table_info(assenze)').all().some((c) => c.name === col), col);
     for (const col of ['creato_il', 'ultimo_uso']) assert.ok(db.prepare('PRAGMA table_info(sessioni)').all().some((c) => c.name === col), col);
     assert.ok(db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'notifiche'").get());
+    // due coordinatori: l'admin di prima è l'assoluto; la notifica vecchia c'è ancora e quelle nuove (esiti delle assenze) si possono scrivere
+    assert.deepEqual(db.prepare('SELECT login, livello, attivo FROM utenti ORDER BY id').all().map((x) => [x.login, x.livello, x.attivo]), [['coordinatrice', 'assoluto', 1], ['mario', null, 1]]);
+    assert.deepEqual({ ...db.prepare('SELECT operatore_id, tipo, sostituzione_id, letto_il FROM notifiche').get() }, { operatore_id: 2, tipo: 'sostituzione_assegnata', sostituzione_id: 7, letto_il: null });
+    assert.doesNotThrow(() => db.prepare("INSERT INTO notifiche(ts, operatore_id, tipo, dettaglio, chiave) VALUES (1, 1, 'assenza_inserita', '{}', 'k')").run());
+    db.prepare("DELETE FROM notifiche WHERE chiave = 'k'").run();
     // riaprire non cambia nulla e il registro parte vuoto ma integro
     db.close();
     const di_nuovo = apri(file);
     assert.equal(di_nuovo.prepare('SELECT COUNT(*) n FROM operatori').get().n, 2);
+    assert.equal(di_nuovo.prepare('SELECT COUNT(*) n FROM notifiche').get().n, 1);
     assert.deepEqual(verificaRegistro(di_nuovo), { ok: true });
     di_nuovo.close(); // su Windows un file aperto non si può cancellare
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }

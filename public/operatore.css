@@ -1,0 +1,143 @@
+/* schermata dell'operatore e «I miei turni» del coordinatore relativo (operatore.js). Si carica dopo stile.css */
+.op-int { max-width: 760px; margin: 0 auto; }
+.op-sup { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s-3); margin: 0 0 var(--s-4); border-bottom: 1px solid var(--bordo); }
+.op-sup .op-linguette { flex: 1; min-width: 0; margin: 0; border-bottom: 0; }
+.op-sup .op-azione-pc { flex: none; }
+.op-solo-pc { display: inline-flex; }
+.op-barra, .op-solo-tel { display: none; }
+
+/* settimana: avanti, indietro, oggi */
+.op-settimana { display: flex; align-items: center; gap: var(--s-2); margin: 0 0 var(--s-3); }
+.op-settimana-testo { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; text-align: center; line-height: 1.25; }
+.op-settimana-testo strong { font-size: var(--f-grande); }
+.op-settimana-testo span { color: var(--testo-2); font-size: var(--f-piccolo); }
+.op-riepilogo { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 var(--s-3); }
+.op-conto { padding: 4px 12px; border-radius: 999px; background: var(--superficie-3); font-size: var(--f-piccolo); }
+
+/* scheda «Oggi» e selettore dei giorni: solo telefono */
+.op-oggi, .op-strip { display: none; }
+.op-oggi { margin: 0 0 var(--s-4); padding: 0; overflow: hidden; border-top: 3px solid var(--accento); }
+.op-oggi-testa { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-3); padding: var(--s-4) var(--s-4) var(--s-1); }
+.op-oggi-titolo { font-size: var(--f-titolo); font-weight: 700; }
+.op-oggi-data { color: var(--testo-2); }
+.op-gg { flex-direction: column; gap: 2px; height: auto; min-height: 78px; padding: 8px 2px; border-color: var(--bordo); border-radius: var(--raggio); background: var(--superficie); color: var(--testo); }
+.op-gg.passato { color: var(--testo-2); }
+.op-gg.oggi { border-color: var(--accento); box-shadow: inset 0 0 0 1px var(--accento); }
+.op-gg[aria-pressed="true"] { border-color: var(--accento); background: var(--accento); color: var(--su-accento); }
+.op-gg-nome { font-size: var(--f-piccolo); font-weight: 600; }
+.op-gg-num { font-size: var(--f-titolo); font-weight: 700; line-height: 1.1; }
+.op-gg-segno { display: flex; align-items: center; justify-content: center; height: 14px; }
+.op-gg-segno .icona { width: 14px; height: 14px; }
+.op-punto { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+
+/* giorno: due fasce affiancate sul computer */
+.op-giorno { margin: 0 0 var(--s-3); padding: 0; overflow: hidden; }
+.op-giorno.oggi { border-color: var(--accento); box-shadow: inset 0 3px 0 var(--accento); }
+.op-giorno-testa { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); padding: 12px var(--s-4); background: var(--superficie-2); border-bottom: 1px solid var(--bordo); }
+.op-giorno-nome { margin: 0; font-size: var(--f-grande); font-weight: 650; }
+.op-giorno.passato .op-fasce { opacity: .7; }
+.op-giorno-testa[role="button"] { cursor: pointer; }
+@media screen { .op-giorno.passato:not(.sel) .op-fasce, .op-giorno.passato:not(.sel) .op-giorno-piede { display: none; } .op-giorno.passato:not(.sel) .op-giorno-testa { border-bottom: 0; } }
+.op-fasce { display: grid; grid-template-columns: 1fr 1fr; }
+.op-fascia { min-width: 0; padding: var(--s-4); }
+.op-fascia + .op-fascia { border-left: 1px dashed var(--bordo); }
+.op-fascia-testa { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--s-2); margin: 0 0 var(--s-2); }
+.op-fascia-nome { font-weight: 650; }
+.op-fascia-ore { color: var(--testo-2); font-size: var(--f-piccolo); }
+.op-fascia-testa .badge { margin-left: auto; }
+.op-inc { display: flex; align-items: center; gap: var(--s-3); margin: 0 0 var(--s-2); padding: 12px 14px; border-left: 4px solid var(--c-altro); border-radius: var(--raggio-piccolo); background: var(--superficie-2); }
+.op-sigla { flex: none; min-width: 34px; font-size: var(--f-piccolo); font-weight: 800; color: var(--testo-2); }
+.op-inc-nome { flex: 1; min-width: 0; font-weight: 650; overflow-wrap: anywhere; }
+.op-inc-nome .badge { margin-left: var(--s-2); }
+.op-ore { flex: none; font-weight: 650; white-space: nowrap; }
+.op-inc.VERDE { border-left-color: var(--c-verde); } .op-inc.VERDE .op-sigla { color: var(--c-verde); }
+.op-inc.VERDE-ROSSO, .op-inc.ROSSO { border-left-color: var(--c-rosso); } .op-inc.VERDE-ROSSO .op-sigla, .op-inc.ROSSO .op-sigla { color: var(--c-rosso); }
+.op-inc.RECEPTION { border-left-color: var(--c-reception); } .op-inc.RECEPTION .op-sigla { color: var(--c-reception); }
+.op-inc.SPORTELLO { border-left-color: var(--c-sportello); } .op-inc.SPORTELLO .op-sigla { color: var(--c-sportello-testo); }
+.op-fascia.assente .op-inc { opacity: .6; }
+.op-fascia.assente .op-inc-nome { text-decoration: line-through; }
+.op-libero { margin: 0; padding: var(--s-2) 0; color: var(--testo-2); }
+.op-nota { margin: var(--s-2) 0 0; color: var(--testo-2); font-size: var(--f-piccolo); }
+.op-chiuso { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-4); color: var(--testo-2); }
+.op-chiuso .icona { flex: none; width: 24px; height: 24px; }
+.op-chiuso strong { color: var(--testo); }
+.op-chiuso p { margin: 2px 0 0; overflow-wrap: anywhere; }
+.op-oggi .op-chiuso { padding-top: var(--s-2); }
+.op-giorno-piede { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-2); padding: 12px var(--s-4); border-top: 1px solid var(--bordo); }
+.op-stato { display: flex; flex-wrap: wrap; align-items: center; align-self: stretch; gap: 6px var(--s-3); }
+.op-stato-testo { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
+
+/* assenze e avvisi */
+.op-lista { display: grid; gap: var(--s-3); margin: 0; padding: 0; list-style: none; }
+.op-ass, .op-avv { margin: 0; }
+.op-ass { padding: var(--s-4); }
+.op-ass-testa { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s-3); }
+.op-ass-testa .badge { flex: none; }
+.op-ass-titolo { font-weight: 650; overflow-wrap: anywhere; }
+.op-ass-sotto { margin: 2px 0 0; color: var(--testo-2); }
+.op-ass-meta { margin: var(--s-2) 0 0; color: var(--testo-2); font-size: var(--f-piccolo); overflow-wrap: anywhere; }
+.op-ass-azioni { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-top: var(--s-3); }
+.op-avv { display: flex; align-items: flex-start; gap: var(--s-3); padding: var(--s-4); }
+.op-avv-ic { display: flex; flex: none; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 50%; background: var(--accento-sf); color: var(--accento-testo); }
+.op-avv.ok .op-avv-ic { background: var(--ok-sf); color: var(--ok); }
+.op-avv.no .op-avv-ic { background: var(--errore-sf); color: var(--errore); }
+.op-avv.attenzione .op-avv-ic { background: var(--attenzione-sf); color: var(--attenzione); }
+.op-avv-testo { flex: 1; min-width: 0; }
+.op-avv-testo strong { display: block; font-size: var(--f-grande); }
+.op-avv-testo p { margin: 4px 0 0; overflow-wrap: anywhere; }
+.op-avv-extra { color: var(--testo-2); font-size: var(--f-piccolo); }
+.op-avv-quando { color: var(--testo-2); font-size: var(--f-mini); }
+.op-avv-azioni { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-top: var(--s-3); }
+
+/* foglio «Chiedi un'assenza» */
+.op-foglio { width: min(520px, calc(100vw - 32px)); }
+.op-foglio .segmentato { margin: 0 0 var(--s-2); }
+.op-foglio .segmentato > button { padding: 0 4px; }
+.op-gruppo { min-width: 0; margin: 0 0 var(--s-4); padding: 0; border: 0; }
+.op-gruppo legend { margin: 0 0 var(--s-2); padding: 0; font-weight: 650; }
+.op-orari { margin: var(--s-2) 0 var(--s-3); color: var(--testo-2); font-size: var(--f-piccolo); }
+.op-date { margin-top: var(--s-3); }
+.op-chips { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.op-chip { height: var(--h-tocco); padding: 0 var(--s-4); border-color: var(--bordo-campo); border-radius: 999px; font-weight: 600; }
+.op-chip[aria-pressed="true"] { border-color: var(--accento); background: var(--accento-sf); color: var(--accento-testo); }
+.op-riepilogo-richiesta { margin: 0 0 var(--s-4); }
+.op-riepilogo-richiesta .avviso { margin: 0; }
+.op-giorni-lista { margin: var(--s-2) 0 0; padding-left: var(--s-5); }
+
+@media screen and (max-width: 720px) {
+  body.operatore .op-linguette { display: none; }
+  .op-solo-pc, .op-azione-pc { display: none; }
+  .op-sup { margin-bottom: 0; border-bottom: 0; }
+  .op-sup .op-linguette { border-bottom: 1px solid var(--bordo); margin-bottom: var(--s-4); }
+  .op-oggi, .op-strip { display: grid; }
+  .op-oggi { display: block; }
+  .op-int.op-sel-oggi .op-oggi { display: none; }
+  .op-strip { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--s-2); margin: 0 0 var(--s-3); }
+  .op-giorno:not(.sel) { display: none; }
+  .op-fasce { grid-template-columns: 1fr; }
+  .op-fascia + .op-fascia { border-left: 0; border-top: 1px dashed var(--bordo); }
+  .op-int { padding-bottom: 88px; }
+  .op-barra { display: block; position: fixed; left: 0; right: 0; bottom: calc(var(--h-nav) + env(safe-area-inset-bottom)); z-index: 30; padding: var(--s-3) max(var(--pad-main), env(safe-area-inset-right)) var(--s-3) max(var(--pad-main), env(safe-area-inset-left)); border-top: 1px solid var(--bordo); background: var(--superficie); }
+  .op-barra button { width: 100%; }
+  body:has(.op-barra) #messaggio { bottom: calc(var(--h-nav) + 88px + env(safe-area-inset-bottom)); }
+  .op-ass-azioni button, .op-avv-azioni button { flex: 1 1 auto; }
+}
+
+@media print {
+  .op-linguette, .op-strip, .op-oggi, .op-barra, .op-azione-pc, .op-solo-pc, .op-solo-tel { display: none !important; }
+  .op-int { max-width: none; }
+  .op-int h1, .op-giorno, .op-giorno *, .op-conto { background: #fff !important; color: #000 !important; }
+  .op-inc { border-left-color: #000 !important; }
+  .op-giorni { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4pt; }
+  .op-giorno { display: block !important; margin: 0; border: 1px solid #999; box-shadow: none; break-inside: avoid; }
+  .op-giorno.oggi { box-shadow: none; }
+  .op-giorno-testa { background: #fff; padding: 2pt 4pt; }
+  .op-giorno-nome { font-size: 9pt; }
+  .op-fasce { grid-template-columns: 1fr; }
+  .op-fascia { padding: 3pt 4pt; }
+  .op-fascia + .op-fascia { border-left: 0; border-top: 1px dashed #999; }
+  .op-inc { padding: 2pt 4pt; background: #fff; border: 1px solid #999; border-left: 3pt solid #000; font-size: 8pt; }
+  .op-giorno, .op-giorno.passato .op-fasce { opacity: 1; }
+  .op-giorno-piede:not(:has(.op-stato)) { display: none; }
+  .op-riepilogo .op-conto { background: #fff; border: 1px solid #999; }
+}

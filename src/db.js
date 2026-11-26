@@ -6,6 +6,26 @@ const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 const { IMPOSTAZIONI_DEFAULT } = require('./domain/costanti');
 
+// avvisi per l'operatore (anche il coordinatore relativo che è nei turni), restano finché non preme "Ho visto":
+// sostituzioni da fare o tolte, ed esito delle sue assenze (approvata, rifiutata, inserita o annullata da un coordinatore).
+// sostituzione_id senza vincolo: la sostituzione può sparire se annullo la decisione.
+// chiave: una sola notifica per esito e richiesta (così non si duplica); gruppo: i giorni chiesti insieme finiscono nella stessa
+const TIPI_NOTIFICA = ['sostituzione_assegnata', 'sostituzione_tolta', 'richiesta_approvata', 'richiesta_rifiutata', 'assenza_inserita', 'assenza_annullata'];
+const TABELLA_NOTIFICHE = (nome) => `CREATE TABLE IF NOT EXISTS ${nome} (
+  id INTEGER PRIMARY KEY,
+  ts INTEGER NOT NULL,
+  operatore_id INTEGER NOT NULL REFERENCES operatori(id),
+  tipo TEXT NOT NULL CHECK (tipo IN (${TIPI_NOTIFICA.map((t) => `'${t}'`).join(',')})),
+  dettaglio TEXT NOT NULL,
+  sostituzione_id INTEGER,
+  letto_il INTEGER,
+  chiave TEXT,
+  gruppo INTEGER
+);`;
+const INDICI_NOTIFICHE = `CREATE INDEX IF NOT EXISTS ix_notifiche_operatore ON notifiche(operatore_id, letto_il);
+CREATE INDEX IF NOT EXISTS ix_notifiche_sostituzione ON notifiche(sostituzione_id);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_notifiche_chiave ON notifiche(chiave) WHERE chiave IS NOT NULL;`;
+
 const SCHEMA = `
 PRAGMA foreign_keys = ON;
 PRAGMA journal_mode = WAL;
@@ -20,6 +40,8 @@ CREATE TABLE IF NOT EXISTS operatori (
   attivo INTEGER NOT NULL DEFAULT 1
 );
 
+-- ruolo 'admin' = coordinatore: livello 'assoluto' (uno solo, mai nei turni) o 'relativo' (nei turni solo se ha operatore_id attivo).
+-- un coordinatore non si cancella: si disattiva (attivo = 0)
 CREATE TABLE IF NOT EXISTS utenti (
   id INTEGER PRIMARY KEY,
   ruolo TEXT NOT NULL CHECK (ruolo IN ('admin','operatore')),
@@ -30,13 +52,32 @@ CREATE TABLE IF NOT EXISTS utenti (
   totp_attivo INTEGER NOT NULL DEFAULT 0,
   tentativi_falliti INTEGER NOT NULL DEFAULT 0,
   bloccato_fino INTEGER NOT NULL DEFAULT 0,
-  creato_il INTEGER NOT NULL
+  creato_il INTEGER NOT NULL,
+  livello TEXT CHECK (livello IN ('assoluto','relativo')),
+  nome TEXT,
+  attivo INTEGER NOT NULL DEFAULT 1
 );
 
 CREATE TABLE IF NOT EXISTS inviti (
   id INTEGER PRIMARY KEY,
   codice_hash TEXT NOT NULL UNIQUE,
   operatore_id INTEGER NOT NULL REFERENCES operatori(id),
+  scade_il INTEGER NOT NULL,
+  usato_il INTEGER,
+  creato_da INTEGER NOT NULL REFERENCES utenti(id)
+);
+
+-- inviti per il coordinatore relativo: nuovo (nome e login scelti da chi invita, dentro o fuori dai turni)
+-- oppure ripristino dell'accesso di uno che c'è già (utente_id). Come per gli operatori resta solo l'hash del codice
+CREATE TABLE IF NOT EXISTS inviti_coordinatori (
+  id INTEGER PRIMARY KEY,
+  codice_hash TEXT NOT NULL UNIQUE,
+  livello TEXT NOT NULL CHECK (livello IN ('relativo')),
+  utente_id INTEGER REFERENCES utenti(id),
+  nome TEXT,
+  login TEXT,
+  calendario TEXT CHECK (calendario IN ('fuori','nuovo','esistente')),
+  operatore_id INTEGER REFERENCES operatori(id),
   scade_il INTEGER NOT NULL,
   usato_il INTEGER,
   creato_da INTEGER NOT NULL REFERENCES utenti(id)
@@ -173,19 +214,7 @@ CREATE TABLE IF NOT EXISTS avvisi (
 );
 CREATE INDEX IF NOT EXISTS ix_avvisi_non_letti ON avvisi(letto_il);
 
--- avvisi per chi deve sostituire un collega (o non lo deve più fare), restano finché non preme "Ho visto"
--- sostituzione_id senza vincolo: la sostituzione può sparire se annullo la decisione
-CREATE TABLE IF NOT EXISTS notifiche (
-  id INTEGER PRIMARY KEY,
-  ts INTEGER NOT NULL,
-  operatore_id INTEGER NOT NULL REFERENCES operatori(id),
-  tipo TEXT NOT NULL CHECK (tipo IN ('sostituzione_assegnata','sostituzione_tolta')),
-  dettaglio TEXT NOT NULL,
-  sostituzione_id INTEGER,
-  letto_il INTEGER
-);
-CREATE INDEX IF NOT EXISTS ix_notifiche_operatore ON notifiche(operatore_id, letto_il);
-CREATE INDEX IF NOT EXISTS ix_notifiche_sostituzione ON notifiche(sostituzione_id);
+${TABELLA_NOTIFICHE('notifiche')}
 
 -- giorni di chiusura aggiunti dalla coordinatrice (ponti, feste del paese). Le feste nazionali le calcolo, non stanno qui
 CREATE TABLE IF NOT EXISTS chiusure (
@@ -243,9 +272,64 @@ function apri(percorso) {
       });
     }
   }
+  aggiornaUtenti(db);
+  aggiornaNotifiche(db);
   const ins = db.prepare('INSERT OR IGNORE INTO impostazioni(chiave, valore) VALUES (?, ?)');
   for (const [k, v] of Object.entries(IMPOSTAZIONI_DEFAULT)) ins.run(k, JSON.stringify(v));
   return db;
+}
+
+// due coordinatori: ognuno ha un livello. Nei database di prima c'era un solo tipo di admin:
+// il primo diventa l'assoluto, gli altri (se qualcuno ne aveva creato un secondo) diventano relativi
+function aggiornaUtenti(db) {
+  const col = new Set(db.prepare('PRAGMA table_info(utenti)').all().map((c) => c.name));
+  if (!col.has('livello')) db.exec("ALTER TABLE utenti ADD COLUMN livello TEXT CHECK (livello IN ('assoluto','relativo'))");
+  if (!col.has('nome')) db.exec('ALTER TABLE utenti ADD COLUMN nome TEXT');
+  if (!col.has('attivo')) db.exec('ALTER TABLE utenti ADD COLUMN attivo INTEGER NOT NULL DEFAULT 1');
+  if (db.prepare("SELECT 1 FROM utenti WHERE ruolo = 'admin' AND livello IS NULL").get()) {
+    trans(db, () => {
+      const senza = db.prepare("SELECT id FROM utenti WHERE ruolo = 'admin' AND livello IS NULL ORDER BY id").all();
+      let assoluto = Boolean(db.prepare("SELECT 1 FROM utenti WHERE livello = 'assoluto'").get());
+      for (const u of senza) {
+        db.prepare('UPDATE utenti SET livello = ? WHERE id = ?').run(assoluto ? 'relativo' : 'assoluto', u.id);
+        assoluto = true;
+      }
+    });
+  }
+  // un solo assoluto; un coordinatore ha sempre il livello, un operatore mai; l'assoluto non è mai nei turni
+  const sbagliato = (r) => `(${r}.ruolo = 'admin' AND ${r}.livello IS NULL) OR (${r}.ruolo = 'operatore' AND ${r}.livello IS NOT NULL) OR (${r}.livello = 'assoluto' AND ${r}.operatore_id IS NOT NULL)`;
+  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS ux_utenti_un_assoluto ON utenti(livello) WHERE livello = 'assoluto';
+CREATE TRIGGER IF NOT EXISTS utenti_coerenti_ins BEFORE INSERT ON utenti WHEN ${sbagliato('NEW')}
+BEGIN SELECT RAISE(ABORT, 'coordinatore non valido'); END;
+CREATE TRIGGER IF NOT EXISTS utenti_coerenti_upd BEFORE UPDATE OF ruolo, livello, operatore_id ON utenti WHEN ${sbagliato('NEW')}
+BEGIN SELECT RAISE(ABORT, 'coordinatore non valido'); END;`);
+}
+
+// prima le notifiche ammettevano solo le sostituzioni (un CHECK che non si può cambiare): rifaccio la tabella copiando tutto,
+// dentro una transazione, e controllo che le righe siano tante quante prima
+function aggiornaNotifiche(db) {
+  const nuova = () => (db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'notifiche'").get()?.sql ?? '').includes("'richiesta_approvata'");
+  if (!nuova()) {
+    // durante la copia spengo i vincoli: una riga vecchia che punta a un operatore sparito non deve bloccare l'apertura né andare persa
+    db.exec('PRAGMA foreign_keys = OFF');
+    try {
+      trans(db, () => {
+        if (nuova()) return;
+        const presenti = new Set(db.prepare('PRAGMA table_info(notifiche)').all().map((c) => c.name));
+        const colonne = ['id', 'ts', 'operatore_id', 'tipo', 'dettaglio', 'sostituzione_id', 'letto_il'].filter((c) => presenti.has(c)).join(', ');
+        const prima = db.prepare('SELECT COUNT(*) n FROM notifiche').get().n;
+        db.exec('DROP TABLE IF EXISTS notifiche_nuova');
+        db.exec(TABELLA_NOTIFICHE('notifiche_nuova'));
+        db.exec(`INSERT INTO notifiche_nuova(${colonne}) SELECT ${colonne} FROM notifiche`);
+        if (db.prepare('SELECT COUNT(*) n FROM notifiche_nuova').get().n !== prima) throw new Error('copia delle notifiche non riuscita');
+        db.exec('DROP TABLE notifiche');
+        db.exec('ALTER TABLE notifiche_nuova RENAME TO notifiche');
+      });
+    } finally {
+      db.exec('PRAGMA foreign_keys = ON');
+    }
+  }
+  db.exec(INDICI_NOTIFICHE);
 }
 
 // una cella in forma confrontabile (chiavi sempre nello stesso ordine)
@@ -297,4 +381,4 @@ function verificaRegistro(db) {
   return { ok: true };
 }
 
-module.exports = { apri, impostazioni, trans, registra, verificaRegistro, statoCella };
+module.exports = { apri, impostazioni, trans, registra, verificaRegistro, statoCella, TIPI_NOTIFICA };

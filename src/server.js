@@ -14,6 +14,8 @@ const RI = require('./servizi/riepilogo');
 const CH = require('./servizi/chiusure');
 const CF = require('./servizi/configurazione');
 const X = require('./servizi/excel');
+const CO = require('./servizi/coordinatori');
+const { livelloDi } = require('./servizi/ruoli');
 const { oggi } = require('./domain/oggi');
 const { creaDatiDemo } = require('./servizi/demo');
 
@@ -138,19 +140,33 @@ function creaApp({ db, secure = true, hostConsentiti = null, fiduciaProxy = fals
     if (!limitatoreRegistrazione.controlla(ip)) throw A.troppiTentativi(limitatoreRegistrazione.attesaMs(ip));
     // conto solo i codici di invito sbagliati: in ufficio tutti escono dallo stesso indirizzo e il primo giorno si registrano in tanti.
     // Una password troppo debole non dice niente sui codici, quindi non conta
-    try { A.registraOperatore(db, body.invito, body.password); } catch (e) {
+    let fatto;
+    try { fatto = A.registraOperatore(db, body.invito, body.password); } catch (e) {
       if (e.codice === 'INVITO_NON_VALIDO') limitatoreRegistrazione.registra(ip);
       throw e;
     }
-    return { json: { ok: true } };
+    // il nome utente lo dico: chi ha il codice è la persona che entrerà
+    return { json: { ok: true, login: fatto.login ?? null, coordinatore: fatto.coordinatore === true } };
   });
   r('GET', '/api/io', { solo_sessione: true, passiva: true }, ({ sess }) => ({
     json: {
-      ruolo: sess.ruolo, login: sess.login, mfa_ok: !!sess.mfa_ok, modalita_prova: A.modalitaProva(), mfa_attiva: !!sess.totp_attivo, csrf: sess.csrf, operatore_id: sess.operatore_id,
-      // lo vede solo la coordinatrice dopo la verifica a due passaggi
+      ruolo: sess.ruolo, login: sess.login, mfa_ok: !!sess.mfa_ok, modalita_prova: A.modalitaProva(), mfa_attiva: !!sess.totp_attivo, csrf: sess.csrf, operatore_id: sess.operatore_id ?? null,
+      utente_id: sess.utente_id,
+      livello: sess.ruolo === 'admin' ? sess.livello : null,
+      nome: (sess.ruolo === 'admin' ? sess.nome_utente : sess.nome_operatore) ?? sess.login,
+      // nei turni: l'operatore sempre, il relativo se ha acceso «Partecipo ai turni», l'assoluto mai
+      in_calendario: sess.ruolo === 'operatore' ? true : sess.livello === 'relativo' && !!sess.in_calendario,
+      puo_gestire_coordinatori: sess.ruolo === 'admin' && sess.livello === 'assoluto',
+      // il relativo deve poter dire a chi chiede l'autorizzazione
+      ...(sess.ruolo === 'admin' && sess.livello === 'relativo'
+        ? { assoluto_nome: (db.prepare("SELECT nome, login FROM utenti WHERE livello = 'assoluto' AND attivo = 1").get() ?? {}).nome || (db.prepare("SELECT login FROM utenti WHERE livello = 'assoluto'").get() ?? {}).login || null }
+        : {}),
+      // lo vede solo il coordinamento dopo la verifica a due passaggi
       ...(sess.ruolo === 'admin' && sess.mfa_ok ? { registro_ok: !registroAlterato } : {}),
     },
   }));
+  // il coordinatore relativo accende o spegne «Partecipo ai turni» per sé
+  r('POST', '/api/io/calendario', {}, ({ sess, body }) => ({ json: CO.impostaCalendario(db, sess, sess.utente_id, body.partecipa) }));
   r('POST', '/api/esci', { solo_sessione: true }, ({ token }) => { A.logout(db, token); return { json: { ok: true }, cancellaCookie: true }; });
   r('POST', '/api/mfa/inizia', { solo_sessione: true }, ({ sess }) => ({ json: A.iniziaMfa(db, sess) }));
   r('POST', '/api/mfa/conferma', { solo_sessione: true }, ({ sess, body, ip }) => {
@@ -158,20 +174,23 @@ function creaApp({ db, secure = true, hostConsentiti = null, fiduciaProxy = fals
     return { json: { ok: true } };
   });
 
-  // rotte dell'operatore
+  // rotte dell'operatore (valgono anche per il coordinatore relativo che partecipa ai turni)
   r('GET', '/api/miei-incarichi', {}, ({ sess, url }) => ({ json: P.mieiIncarichi(db, sess, q(url).da || oggi()) }));
-  // avvisi a chi sostituisce: la richiesta automatica della pagina non conta come attività
+  // avvisi a chi sostituisce ed esiti delle assenze: la richiesta automatica della pagina non conta come attività
   r('GET', '/api/notifiche', { passiva: true }, ({ sess }) => ({ json: N.notificheNonLette(db, sess) }));
   r('POST', '/api/notifiche/lette', {}, ({ sess, body }) => ({ json: N.segnaNotificheLette(db, sess, body.ids) }));
-  r('GET', '/api/assenze', {}, ({ sess, url }) => ({ json: AS.elencoAssenze(db, sess, { da: q(url).da, a: q(url).a }) }));
-  r('POST', '/api/assenze', {}, ({ sess, body }) => ({
-    json: sess.ruolo === 'admin' ? AS.assenzaAdmin(db, sess, body) : AS.segnaAssenzaOperatore(db, sess, body),
-  }));
+  // mie=1: il relativo nei turni vede solo le sue, come un operatore
+  r('GET', '/api/assenze', {}, ({ sess, url }) => ({ json: AS.elencoAssenze(db, sess, { da: q(url).da, a: q(url).a, mie: q(url).mie === '1' }) }));
+  // un coordinatore che indica operatore_id inserisce un'assenza già approvata; il relativo senza operatore_id la chiede per sé
+  r('POST', '/api/assenze', {}, ({ sess, body }) => {
+    const perSe = sess.ruolo !== 'admin' || (body.operatore_id === undefined && livelloDi(db, sess) === 'relativo');
+    return { json: perSe ? AS.segnaAssenzaOperatore(db, sess, body) : AS.assenzaAdmin(db, sess, body) };
+  });
   r('DELETE', '/api/assenze/(\\d+)', {}, ({ sess, m }) => ({ json: AS.annullaAssenza(db, sess, intero(m[1])) }));
   r('GET', '/api/avvisi', { passiva: true }, ({ sess }) => ({ json: AS.avvisiNonLetti(db, sess) }));
   r('POST', '/api/avvisi/letti', {}, ({ sess, body }) => ({ json: AS.segnaAvvisiLetti(db, sess, body.ids) }));
 
-  // rotte della coordinatrice
+  // rotte del coordinamento (tutti e due i coordinatori, salvo dove il servizio chiede l'assoluto)
   r('GET', '/api/operatori', {}, ({ sess, url }) => ({ json: P.elencoOperatori(db, sess, { inattivi: q(url).inattivi === '1' }) }));
   r('POST', '/api/operatori/(\\d+)/attivo', {}, ({ sess, body, m }) => ({ json: P.impostaAttivo(db, sess, intero(m[1]), body.attivo) }));
   r('GET', '/api/griglia-controlli', {}, ({ sess }) => ({ json: P.controlliGriglia(db, sess) }));
@@ -185,11 +204,22 @@ function creaApp({ db, secure = true, hostConsentiti = null, fiduciaProxy = fals
     AS.richiediAdmin(sess);
     return { json: { codice: A.creaInvito(db, sess.utente_id, intero(body.operatore_id), body.reimposta === true) } };
   });
+  // coordinatori: solo l'assoluto (tranne il nome e «Partecipo ai turni», che il relativo cambia per sé)
+  r('GET', '/api/coordinatori', {}, ({ sess }) => ({ json: CO.elencoCoordinatori(db, sess) }));
+  r('POST', '/api/coordinatori/inviti', {}, ({ sess, body }) => ({ json: CO.invitaCoordinatore(db, sess, body) }));
+  r('DELETE', '/api/coordinatori/inviti/(\\d+)', {}, ({ sess, m }) => ({ json: CO.annullaInvitoCoordinatore(db, sess, intero(m[1])) }));
+  r('POST', '/api/coordinatori/(\\d+)/attivo', {}, ({ sess, body, m }) => ({ json: CO.impostaAttivoCoordinatore(db, sess, intero(m[1]), body.attivo) }));
+  r('POST', '/api/coordinatori/(\\d+)/accesso', {}, ({ sess, m }) => ({ json: CO.ripristinaAccessoCoordinatore(db, sess, intero(m[1])) }));
+  r('POST', '/api/coordinatori/(\\d+)/calendario', {}, ({ sess, body, m }) => ({ json: CO.impostaCalendario(db, sess, intero(m[1]), body.partecipa) }));
+  r('PUT', '/api/coordinatori/(\\d+)', {}, ({ sess, body, m }) => ({ json: CO.rinominaCoordinatore(db, sess, intero(m[1]), body) }));
   r('GET', '/api/impostazioni', {}, ({ sess }) => { AS.richiediAdmin(sess); return { json: require('./db').impostazioni(db) }; });
   r('PUT', '/api/impostazioni', {}, ({ sess, body }) => ({ json: P.aggiornaImpostazioni(db, sess, body) }));
   r('GET', '/api/griglia/(\\d)', {}, ({ sess, m }) => ({ json: P.griglia(db, sess, intero(m[1])) }));
   r('PUT', '/api/griglia', {}, ({ sess, body }) => ({ json: P.impostaCella(db, sess, body) }));
-  r('GET', '/api/richieste', { passiva: true }, ({ sess }) => ({ json: AS.richiestePendenti(db, sess) }));
+  // decise=1: quelle già decise negli ultimi giorni (giorni=30), con chi le ha decise
+  r('GET', '/api/richieste', { passiva: true }, ({ sess, url }) => ({
+    json: q(url).decise === '1' ? AS.richiesteDecise(db, sess, q(url).giorni === undefined ? 30 : Number(q(url).giorni)) : AS.richiestePendenti(db, sess),
+  }));
   r('POST', '/api/richieste/(\\d+)', {}, ({ sess, body, m }) => ({ json: AS.decidiRichiesta(db, sess, intero(m[1]), body.approva === true, body.motivazione, body.gruppo === true) }));
   r('GET', '/api/proposte', {}, ({ sess, url }) => ({ json: P.proposteGiorno(db, sess, q(url).data) }));
   r('POST', '/api/proposte/(\\d+)', {}, ({ sess, body, m }) => ({ json: P.decidiProposta(db, sess, intero(m[1]), body) }));

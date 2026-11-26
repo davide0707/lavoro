@@ -322,8 +322,9 @@ function importa(db, sess, buf) {
   return trans(db, () => {
     const imp = impostazioni(db);
     const tot = new Map();
-    // prima si creano gli operatori che mancano, poi si può scrivere la griglia
-    const codiciUsati = new Set(db.prepare('SELECT codice FROM operatori').all().map((x) => x.codice));
+    // prima si creano gli operatori che mancano, poi si può scrivere la griglia.
+    // il codice diventa il nome utente: evito anche quelli dei coordinatori, altrimenti quella persona non potrebbe registrarsi
+    const codiciUsati = new Set([...db.prepare('SELECT codice FROM operatori').all().map((x) => x.codice), ...db.prepare('SELECT login FROM utenti').all().map((x) => x.login)]);
     const creati = [];
     for (const p of daCreare.values()) {
       let codice = p.base, k = 1;

@@ -11,7 +11,7 @@ const SCRYPT_MAXMEM = 256 * 1024 * 1024;
 const SCRYPT_VECCHIO = { N: 2 ** 15, r: 8, p: 1 };
 
 // password che rifiuto sempre: banali o legate al sito
-const PAROLE_VIETATE = ['password', 'passw0rd', 'qwerty', 'asdfgh', 'zxcvbn', '123456', '654321', 'abcdef', 'letmein', 'welcome', 'iloveyou', 'admin', 'turni', 'ufficio', 'coordinatrice', 'operatore'];
+const PAROLE_VIETATE = ['password', 'passw0rd', 'qwerty', 'asdfgh', 'zxcvbn', '123456', '654321', 'abcdef', 'letmein', 'welcome', 'iloveyou', 'admin', 'turni', 'ufficio', 'coordinatrice', 'coordinator', 'operatore'];
 
 function validaPassword(pw, { login } = {}) {
   if (typeof pw !== 'string' || pw.length < 12) return 'La password deve avere almeno 12 caratteri';

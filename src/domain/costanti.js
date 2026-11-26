@@ -14,6 +14,9 @@ const TIPI_INCARICO = Object.freeze({
   ALTRO: 'ALTRO',
 });
 
+// coordinatori relativi attivi insieme (l'assoluto è sempre uno solo). Si può alzare: il resto del programma ne tiene conto
+const MAX_COORDINATORI_RELATIVI = 1;
+
 const TIPI_ASSENZA = Object.freeze(['GIORNO', 'M', 'P']);
 const STATI_ASSENZA = Object.freeze(['approvata', 'in_attesa_admin', 'rifiutata']);
 
@@ -35,5 +38,6 @@ module.exports = {
   TIPI_INCARICO,
   TIPI_ASSENZA,
   STATI_ASSENZA,
+  MAX_COORDINATORI_RELATIVI,
   IMPOSTAZIONI_DEFAULT,
 };

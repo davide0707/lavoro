@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { ErroreApp } = require('../errori');
 const { trans, registra, impostazioni } = require('../db');
-const { richiediAdmin } = require('./assenze');
+const { richiediAdmin, livelloDi, soloAssoluto } = require('./ruoli');
 const { segnaCambioCella } = require('./storico');
 const { REGOLE_IMPOSTAZIONI } = require('./programma');
 const { parseData } = require('../domain/ciclo');
@@ -14,7 +14,7 @@ const { IMPOSTAZIONI_DEFAULT, TIPI_ASSENZA } = require('../domain/costanti');
 // Salvare, togliere e ripristinare la configurazione.
 // Nel file ci sono operatori, griglia, impostazioni, chiusure, assenze, decisioni, sostituzioni e conteggi.
 // NON ci sono mai: password, chiavi della verifica a due passaggi, sessioni, inviti, registro delle modifiche.
-// Il registro non si tocca (è la prova di cosa è stato fatto) e l'account della coordinatrice resta.
+// Il registro non si tocca (è la prova di cosa è stato fatto) e gli account dei coordinatori restano, con la loro riga nei turni.
 
 const FORMATO = 'turni-ufficio-configurazione';
 const VERSIONE = 1;
@@ -218,7 +218,26 @@ function svuotaDati(db, restano) {
   db.prepare(`DELETE FROM sessioni WHERE utente_id IN (SELECT id FROM utenti WHERE ruolo = 'operatore' AND (operatore_id IS NULL OR ${fuori('operatore_id')}))`).run(...restano);
   db.prepare(`DELETE FROM utenti WHERE ruolo = 'operatore' AND (operatore_id IS NULL OR ${fuori('operatore_id')})`).run(...restano);
   db.prepare(`DELETE FROM inviti WHERE ${fuori('operatore_id')}`).run(...restano);
+  db.prepare(`DELETE FROM inviti_coordinatori WHERE operatore_id IS NOT NULL AND ${fuori('operatore_id')}`).run(...restano);
   db.prepare(`DELETE FROM operatori WHERE ${fuori('id')}`).run(...restano);
+}
+
+// la riga nei turni dei coordinatori (il relativo che partecipa) non si cancella mai con «Togli tutto» o «Ripristina»:
+// è legata al suo account. Solo se il file usa lo stesso numero per un'altra persona (codice diverso) il coordinatore esce dai turni.
+function righeDeiCoordinatori(db, file = null) {
+  const nelFile = new Map((file?.contenuto.operatori ?? []).map((o) => [o.id, o.codice.toLowerCase()]));
+  return db.prepare("SELECT u.id AS utente_id, u.livello, COALESCE(u.nome, u.login) AS nome, u.operatore_id, o.codice, o.attivo FROM utenti u JOIN operatori o ON o.id = u.operatore_id WHERE u.ruolo = 'admin'")
+    .all().map((x) => ({ ...x, scollegato: nelFile.has(x.operatore_id) && nelFile.get(x.operatore_id) !== x.codice }));
+}
+
+// il coordinatore relativo non può usare il ripristino per darsi assenze approvate che adesso non ha (sarebbe approvarsele da solo):
+// se il file gliene dà di nuove, il ripristino lo fa solo l'assoluto
+function assenzeNuoveDeiRelativi(db, file, righe) {
+  const relativi = righe.filter((x) => x.livello === 'relativo' && !x.scollegato);
+  return relativi.filter((x) => {
+    const ora = new Set(db.prepare("SELECT data, tipo FROM assenze WHERE operatore_id = ? AND stato = 'approvata'").all(x.operatore_id).map((a) => `${a.data}|${a.tipo}`));
+    return file.contenuto.assenze.some((a) => a.operatore_id === x.operatore_id && a.stato === 'approvata' && !ora.has(`${a.data}|${a.tipo}`));
+  }).map((x) => x.nome);
 }
 
 function celleAttuali(db) {
@@ -249,7 +268,9 @@ function anteprima(db, sess, file) {
   const c = file.contenuto;
   const attuali = db.prepare('SELECT id, nome FROM operatori').all();
   const nelFile = new Set(c.operatori.map((o) => o.id));
-  const rimossi = attuali.filter((o) => !nelFile.has(o.id));
+  const coordinatori = righeDeiCoordinatori(db, file);
+  const restanoComunque = new Set(coordinatori.filter((x) => !x.scollegato).map((x) => x.operatore_id));
+  const rimossi = attuali.filter((o) => !nelFile.has(o.id) && !restanoComunque.has(o.id));
   const conAccount = db.prepare("SELECT operatore_id FROM utenti WHERE ruolo = 'operatore'").all().map((x) => x.operatore_id);
   const codiceDi = new Map(c.operatori.map((o) => [o.id, o.codice.toLowerCase()]));
   const accountTenuti = db.prepare("SELECT operatore_id, login FROM utenti WHERE ruolo = 'operatore'").all().filter((u) => codiceDi.get(u.operatore_id) === u.login).length;
@@ -260,6 +281,10 @@ function anteprima(db, sess, file) {
     operatori_che_spariscono: rimossi.map((o) => o.nome),
     account_che_restano: accountTenuti,
     account_che_si_perdono: conAccount.length - accountTenuti,
+    // il coordinatore relativo nei turni: resta (con la griglia e le assenze del file) oppure esce dai turni se il file ha un'altra persona al suo posto
+    coordinatori_nei_turni: coordinatori.map((x) => ({ nome: x.nome, resta: !x.scollegato })),
+    // il file darebbe al relativo assenze approvate che adesso non ha: il ripristino lo può fare solo l'assoluto
+    serve_assoluto: livelloDi(db, sess) !== 'assoluto' && assenzeNuoveDeiRelativi(db, file, coordinatori).length > 0,
   };
 }
 
@@ -268,10 +293,20 @@ function ripristina(db, sess, { file, conferma } = {}, { cartellaBackup = null }
   if (conferma !== FRASE_RIPRISTINA) throw new ErroreApp('CONFERMA_MANCANTE', `Per ripristinare scrivi «${FRASE_RIPRISTINA}»`);
   validaFile(file);
   const c = file.contenuto;
+  if (livelloDi(db, sess) !== 'assoluto' && assenzeNuoveDeiRelativi(db, file, righeDeiCoordinatori(db, file)).length) {
+    throw soloAssoluto('Questo file contiene assenze approvate del coordinatore relativo che adesso non ci sono: il ripristino lo può fare solo il coordinatore assoluto');
+  }
   const copia = copiaDiSicurezza(db, cartellaBackup, 'ripristino');
   return trans(db, () => {
     const prima = celleAttuali(db);
-    const restano = c.operatori.map((o) => o.id);
+    const coordinatori = righeDeiCoordinatori(db, file);
+    for (const x of coordinatori.filter((y) => y.scollegato)) {
+      db.prepare('UPDATE utenti SET operatore_id = NULL WHERE id = ?').run(x.utente_id);
+      registra(db, sess.utente_id, 'coordinatore_fuori_dai_turni', { id: x.utente_id, operatore_id: x.operatore_id, motivo: 'ripristino' });
+    }
+    // chi ha deciso un'assenza che c'era già resta lo stesso; per le altre risulta chi ripristina
+    const decisori = new Map(db.prepare('SELECT id, operatore_id, data, tipo, stato, deciso_da FROM assenze WHERE deciso_da IS NOT NULL').all().map((r) => [r.id, r]));
+    const restano = [...new Set([...c.operatori.map((o) => o.id), ...coordinatori.filter((x) => !x.scollegato).map((x) => x.operatore_id)])];
     svuotaDati(db, restano);
     try {
       const op = db.prepare(`INSERT INTO operatori(id, nome, ruolo, codice, posizione, in_rotazione, attivo) VALUES (?,?, 'operatore', ?,?,?,?)
@@ -282,17 +317,23 @@ function ripristina(db, sess, { file, conferma } = {}, { cartellaBackup = null }
       throw e;
     }
     // un account vale solo se il codice dell'operatore è ancora quello con cui si registrò; chi è disattivato non entra
+    // (il coordinatore relativo con la riga dei turni spenta invece continua a entrare)
     db.exec(`DELETE FROM sessioni WHERE utente_id IN (SELECT u.id FROM utenti u JOIN operatori o ON o.id = u.operatore_id WHERE u.ruolo = 'operatore' AND (u.login <> o.codice OR o.attivo = 0))`);
     db.exec(`DELETE FROM utenti WHERE id IN (SELECT u.id FROM utenti u JOIN operatori o ON o.id = u.operatore_id WHERE u.ruolo = 'operatore' AND u.login <> o.codice)`);
-    db.exec(`DELETE FROM sessioni WHERE utente_id IN (SELECT u.id FROM utenti u JOIN operatori o ON o.id = u.operatore_id WHERE o.attivo = 0)`);
     for (const [k, v] of Object.entries(c.impostazioni)) db.prepare('UPDATE impostazioni SET valore = ? WHERE chiave = ?').run(JSON.stringify(v), k);
     const asg = db.prepare('INSERT INTO assegnazioni(settimana_tipo, giorno, fascia, operatore_id, tipo, etichetta, ore) VALUES (?,?,?,?,?,?,?)');
     for (const a of c.assegnazioni) asg.run(a.settimana_tipo, a.giorno, a.fascia, a.operatore_id, a.tipo, a.etichetta, a.ore);
     const ch = db.prepare('INSERT INTO chiusure(data, motivo, creato_il, creato_da) VALUES (?,?,?,?)');
     for (const x of c.chiusure) ch.run(x.data, x.motivo, Date.now(), sess.utente_id);
-    // chi ha deciso lo sa solo il file originale: qui risulta la coordinatrice che ripristina (conta solo che sia "deciso")
+    const esiste = db.prepare('SELECT 1 FROM utenti WHERE id = ?');
+    const decisoDa = (a) => {
+      if (!a.deciso) return null;
+      const p = decisori.get(a.id);
+      const stessa = p && p.operatore_id === a.operatore_id && p.data === a.data && p.tipo === a.tipo && p.stato === a.stato && esiste.get(p.deciso_da);
+      return stessa ? p.deciso_da : sess.utente_id;
+    };
     const as = db.prepare('INSERT INTO assenze(id, operatore_id, data, tipo, stato, oltre_massimale, motivazione, origine, creato_il, deciso_da, deciso_il, motivo, gruppo) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)');
-    for (const a of c.assenze) as.run(a.id, a.operatore_id, a.data, a.tipo, a.stato, a.oltre_massimale, a.motivazione ?? null, a.origine, a.creato_il, a.deciso ? sess.utente_id : null, a.deciso_il, a.motivo ?? null, a.gruppo ?? null);
+    for (const a of c.assenze) as.run(a.id, a.operatore_id, a.data, a.tipo, a.stato, a.oltre_massimale, a.motivazione ?? null, a.origine, a.creato_il, decisoDa(a), a.deciso_il, a.motivo ?? null, a.gruppo ?? null);
     const co = db.prepare('INSERT INTO coperture(id, data, fascia, operatore_assente_id, tipo, etichetta, esito, proposta_id, deciso_da, deciso_il) VALUES (?,?,?,?,?,?,?,NULL,?,?)');
     for (const x of c.coperture) co.run(x.id, x.data, x.fascia, x.operatore_assente_id, x.tipo, x.etichetta, x.esito, sess.utente_id, x.deciso_il);
     const so = db.prepare('INSERT INTO sostituzioni(id, data, fascia, operatore_id, tipo, etichetta, ore, proposta_id, copertura_id, creato_il) VALUES (?,?,?,?,?,?,?,NULL,?,?)');
@@ -300,8 +341,9 @@ function ripristina(db, sess, { file, conferma } = {}, { cartellaBackup = null }
     const cn = db.prepare('INSERT INTO conteggi(operatore_id, ciclo, verde_ore, rosso, reception, extra_ore) VALUES (?,?,?,?,?,?)');
     for (const n of c.conteggi) cn.run(n.operatore_id, n.ciclo, n.verde_ore, n.rosso, n.reception, n.extra_ore);
     segnaCambiGriglia(db, sess.utente_id, 'importazione', prima, celleAttuali(db), new Set(restano));
-    registra(db, sess.utente_id, 'configurazione_ripristinata', { salvata_il: file.creato_il, ...conta(c), copia });
-    return { ok: true, ora: riepilogoRisultato(db), copia };
+    const usciti = coordinatori.filter((x) => x.scollegato).map((x) => x.nome);
+    registra(db, sess.utente_id, 'configurazione_ripristinata', { salvata_il: file.creato_il, ...conta(c), copia, coordinatori_usciti_dai_turni: usciti });
+    return { ok: true, ora: riepilogoRisultato(db), copia, coordinatori_usciti_dai_turni: usciti };
   });
 }
 
@@ -312,11 +354,14 @@ function svuota(db, sess, { conferma, impostazioni: ripristinaImpostazioni = fal
   return trans(db, () => {
     const prima = celleAttuali(db);
     const tolto = conta(contenutoAttuale(db));
-    svuotaDati(db, []);
+    // resta solo la riga nei turni dei coordinatori (vuota: niente incarichi né assenze)
+    const restano = righeDeiCoordinatori(db).map((x) => x.operatore_id);
+    tolto.operatori -= restano.length;
+    svuotaDati(db, restano);
     if (ripristinaImpostazioni === true) {
       for (const [k, v] of Object.entries(IMPOSTAZIONI_DEFAULT)) db.prepare('UPDATE impostazioni SET valore = ? WHERE chiave = ?').run(JSON.stringify(v), k);
     }
-    segnaCambiGriglia(db, sess.utente_id, 'modifica', prima, [], new Set());
+    segnaCambiGriglia(db, sess.utente_id, 'modifica', prima, [], new Set(restano));
     registra(db, sess.utente_id, 'dati_svuotati', { ...tolto, impostazioni_iniziali: ripristinaImpostazioni === true, copia });
     return { ok: true, tolto, copia };
   });
