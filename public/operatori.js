@@ -239,7 +239,7 @@ function invitaPiuPersone() {
 // disattivare e riattivare
 async function disattivaOperatore(o) {
   const incarichi = o.incarichi ? ` Ha ${o.incarichi} ${o.incarichi === 1 ? 'incarico' : 'incarichi'} nelle settimane tipo: non compaiono più nella griglia, quindi conviene darli prima a qualcun altro.` : '';
-  if (!(await conferma(`Non può più entrare e sparisce da griglia, proposte e rotazione. Lo storico resta e lo puoi riattivare quando vuoi.${incarichi} Le sue richieste di assenza in attesa vengono chiuse e le sostituzioni future che doveva fare tornano da decidere.`,
+  if (!(await conferma(`Non può più entrare e sparisce da griglia e proposte. Lo storico resta e lo puoi riattivare quando vuoi.${incarichi} Le sue richieste di assenza in attesa vengono chiuse e le sostituzioni future che doveva fare tornano da decidere.`,
     { titolo: `Disattivare ${o.nome}?`, ok: 'Disattiva', pericolo: true }))) return;
   const r = await prova(() => api('POST', `/api/operatori/${o.id}/attivo`, { attivo: false }));
   if (!r) return;
@@ -260,7 +260,6 @@ async function schedaOperatore(o, tr) {
   const nome = h('input', { id: 'so-nome', value: o.nome, maxlength: 80, required: true });
   const codice = h('input', { id: 'so-codice', value: o.codice, maxlength: 20, disabled: Boolean(o.registrato), autocapitalize: 'none', spellcheck: 'false' });
   const pos = h('input', { id: 'so-pos', type: 'number', min: 1, inputmode: 'numeric', value: o.posizione ?? '' });
-  const rotazione = interruttore('Partecipa alla rotazione', { acceso: Boolean(o.in_rotazione), aiuto: 'Se la togli, i suoi incarichi restano dove sono quando fai ruotare il ciclo' });
   const assenze = (await api('GET', `/api/assenze?da=${oggi()}&a=${piu(oggi(), 60)}`).catch(() => [])).filter((x) => x.operatore_id === o.id);
   const spiega = {
     da_invitare: 'Non ha ancora un accesso. Crea un invito: ottieni un codice da usare una volta sola, valido 7 giorni.',
@@ -279,7 +278,7 @@ async function schedaOperatore(o, tr) {
     h('form', { class: 'pe-blocco', onsubmit: async (ev) => {
       ev.preventDefault();
       salva.disabled = true;
-      const r = await prova(() => api('PUT', `/api/operatori/${o.id}`, { nome: nome.value, codice: codice.value, posizione: pos.value ? Number(pos.value) : null, in_rotazione: rotazione.querySelector('input').checked }));
+      const r = await prova(() => api('PUT', `/api/operatori/${o.id}`, { nome: nome.value, codice: codice.value, posizione: pos.value ? Number(pos.value) : null }));
       salva.disabled = false;
       if (r) { messaggio('Dati aggiornati'); vistaAdmin(); }
     } },
@@ -287,7 +286,6 @@ async function schedaOperatore(o, tr) {
     campo('Nome e cognome', nome),
     campo('Codice utente', codice, { aiuto: o.registrato ? 'Dopo la registrazione non si può più cambiare.' : null }),
     campo('Posizione nell\'Excel', pos, { aiuto: 'Il numero d\'ordine nel file Excel delle settimane tipo.' }),
-    rotazione,
     h('div', { class: 'riga' }, salva)),
     h('section', { class: 'pe-blocco' }, h('h3', null, 'Assenze nei prossimi 60 giorni'),
       assenze.length ? h('ul', { class: 'elenco senza-bordo' }, assenze.slice(0, 8).map((x) => voceElenco({ titolo: dataFrase(x.data), sotto: QUANDO_ASSENZA[x.tipo],
@@ -295,7 +293,7 @@ async function schedaOperatore(o, tr) {
         : h('p', { class: 'aiuto' }, 'Nessuna assenza segnata.'),
       assenze.length > 8 ? h('p', { class: 'aiuto' }, `… e altre ${assenze.length - 8}`) : null),
     s === 'coordinatore' ? null : h('section', { class: 'pe-blocco pe-delicato' }, h('h3', null, 'Non lavora più qui?'),
-      h('p', { class: 'aiuto' }, 'Disattivandolo non si cancella niente: non può più entrare e sparisce da griglia, proposte e rotazione. Lo storico resta e lo puoi riattivare quando vuoi.'),
+      h('p', { class: 'aiuto' }, 'Disattivandolo non si cancella niente: non può più entrare e sparisce da griglia e proposte. Lo storico resta e lo puoi riattivare quando vuoi.'),
       h('div', { class: 'riga' }, bottone('Disattiva', { icona: 'lucchetto', classe: 'pericolo', azione: () => disattivaOperatore(o) }))));
   if (!mobile()) nome.focus();
 }

@@ -26,7 +26,8 @@ function settimanaTipoDi(iso) {
 // un ciclo = 3 settimane di fila dal lunedì di inizio ciclo (impostazioni). Il numero 0 per le persone è il «Ciclo 1»
 const cicloDi = (iso) => Math.floor(Math.round((Date.parse(lunedi(iso)) - Date.parse(lunedi(stato.imp.ancora_ciclo))) / 604800000) / 3);
 const inizioCiclo = (n) => piu(lunedi(stato.imp.ancora_ciclo), n * 21);
-const periodoCiclo = (n) => `dal ${fmt(inizioCiclo(n)).slice(0, 5)} al ${fmt(piu(inizioCiclo(n), 18)).slice(0, 5)}`;
+// nome di un operatore dal suo id (serve anche a proposte e registro)
+const nomeOp = (id) => stato.operatori.find((o) => o.id === id)?.nome ?? `#${id}`;
 // dal lunedì della prima settimana al venerdì della terza: "7–25 dic", "28 dic – 15 gen"
 function periodoCicloBreve(n) {
   const da = inizioCiclo(n), a = piu(da, 18);

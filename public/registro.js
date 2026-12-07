@@ -2,7 +2,7 @@
 // coordinamento: registro delle modifiche
 
 // ogni voce del registro in italiano semplice, con una categoria per filtrare
-const CATEGORIE_REGISTRO = { assenze: 'Assenze', sostituzioni: 'Sostituzioni', griglia: 'Griglia e rotazione', gestione: 'Persone e impostazioni', coordinatori: 'Coordinatori', accessi: 'Accessi e sicurezza' };
+const CATEGORIE_REGISTRO = { assenze: 'Assenze', sostituzioni: 'Sostituzioni', griglia: 'Griglia', gestione: 'Persone e impostazioni', coordinatori: 'Coordinatori', accessi: 'Accessi e sicurezza' };
 const ICONE_REGISTRO = { assenze: 'calendario', sostituzioni: 'scambio', griglia: 'griglia', gestione: 'impostazioni', coordinatori: 'utente', accessi: 'lucchetto' };
 const NOMI_IMPOSTAZIONI = { massimale_assenti: 'massimo di assenti', tetto_ore_verde: 'ore di verde a testa', ore_minime_verde: 'ore minime a persona', ore_verde_settimanali: 'ore di verde a settimana', rosso_settimanali: 'linee rosse a settimana', reception_settimanali: 'reception a settimana', ancora_ciclo: 'inizio del ciclo' };
 function descriviRegistro(azione, d) {

@@ -1,16 +1,16 @@
 'use strict';
 // guscio dell'app: menu laterale a gruppi, barra in basso del telefono, testata delle pagine, avvisi in cima
 
-// parte del coordinamento. L'ordine dà anche le scorciatoie Alt+1...8, che funzionano ma non sono scritte a schermo
+// parte del coordinamento. L'ordine dà anche le scorciatoie Alt+1...7, che funzionano ma non sono scritte a schermo
 const SEZIONI = [
   ['richieste', 'Assenze e richieste'], ['proposte', 'Proposte del giorno'],
-  ['griglia', 'Griglia settimane tipo'], ['rotazione', 'Rotazione'], ['riepilogo', 'Riepilogo mensile'],
+  ['griglia', 'Griglia settimane tipo'], ['riepilogo', 'Riepilogo mensile'],
   ['operatori', 'Persone e accessi'], ['impostazioni', 'Impostazioni'], ['registro', 'Registro modifiche'],
 ];
 // «I miei turni» c'è solo per un coordinatore che partecipa ai turni
 const SEZIONE_TURNI = ['turni', 'I miei turni'];
-const GRUPPI_MENU = [['Ogni giorno', ['richieste', 'proposte', 'turni']], ['Pianificazione', ['griglia', 'rotazione', 'riepilogo']], ['Gestione', ['operatori', 'impostazioni', 'registro']]];
-const ICONE_SEZIONI = { richieste: 'posta', proposte: 'lampadina', turni: 'calendario', griglia: 'griglia', rotazione: 'rotazione', riepilogo: 'documento', operatori: 'persone', impostazioni: 'impostazioni', registro: 'registro' };
+const GRUPPI_MENU = [['Ogni giorno', ['richieste', 'proposte', 'turni']], ['Pianificazione', ['griglia', 'riepilogo']], ['Gestione', ['operatori', 'impostazioni', 'registro']]];
+const ICONE_SEZIONI = { richieste: 'posta', proposte: 'lampadina', turni: 'calendario', griglia: 'griglia', riepilogo: 'documento', operatori: 'persone', impostazioni: 'impostazioni', registro: 'registro' };
 // sul telefono: quattro voci sempre in basso, le altre nel foglio «Altro»
 const SEZIONI_IN_BASSO = ['richieste', 'proposte', 'griglia', 'operatori'];
 let sezione = 'griglia';
@@ -18,7 +18,6 @@ const SOTTOTITOLI = {
   griglia: 'Chi fa cosa, giorno per giorno, nelle tre settimane che si ripetono (M = mattina, P = pomeriggio).',
   richieste: 'Richieste da approvare, assenze da inserire e assenze già approvate.',
   proposte: 'Chi sostituisce le persone assenti: il programma propone, tu controlli e confermi.',
-  rotazione: 'Facoltativa: se non fai niente ogni ciclo resta uguale. Qui vedi quanto ha fatto ognuno e puoi proporre dei cambi.',
   riepilogo: 'Assenze, ore di numero verde e sostituzioni di ogni persona nel mese, da stampare.',
   operatori: 'Chi lavora in ufficio, chi può entrare nel sito e chi va ancora invitato.',
   impostazioni: 'Le regole che il programma usa per assenze, numero verde e ciclo delle settimane.',
@@ -28,7 +27,7 @@ const SOTTOTITOLI = {
 const sezioniVisibili = () => (stato.io?.in_calendario ? [...SEZIONI, SEZIONE_TURNI] : SEZIONI);
 const titoloSezione = (k) => sezioniVisibili().find(([x]) => x === k)?.[1] ?? '';
 // titoli corti per l'intestazione del telefono e per il menu
-const TITOLI_BREVI = { griglia: 'Griglia', richieste: 'Richieste', proposte: 'Proposte', rotazione: 'Rotazione', riepilogo: 'Riepilogo', operatori: 'Persone', impostazioni: 'Impostazioni', registro: 'Registro', turni: 'I miei turni' };
+const TITOLI_BREVI = { griglia: 'Griglia', richieste: 'Richieste', proposte: 'Proposte', riepilogo: 'Riepilogo', operatori: 'Persone', impostazioni: 'Impostazioni', registro: 'Registro', turni: 'I miei turni' };
 
 // modifiche non salvate (impostazioni): prima di cambiare schermata chiedo conferma
 async function puoiLasciare() {
@@ -87,7 +86,7 @@ async function vistaAdmin() {
   if (sezione === 'turni' && typeof sMieiTurni !== 'function') { stato.ultimaSezione = sezione; testataPagina({ titolo: titoloSezione('turni'), breve: TITOLI_BREVI.turni, azioni: [] }); await vistaOperatore(); return; }
   stato.azioniPagina = [];
   const corpo = h('div', { class: 'pannello' });
-  const f = { griglia: sGriglia, richieste: sRichieste, proposte: sProposte, rotazione: sRotazione, riepilogo: sRiepilogo, operatori: sOperatori, impostazioni: sImpostazioni, registro: sRegistro, turni: typeof sMieiTurni === 'function' ? sMieiTurni : null }[sezione];
+  const f = { griglia: sGriglia, richieste: sRichieste, proposte: sProposte, riepilogo: sRiepilogo, operatori: sOperatori, impostazioni: sImpostazioni, registro: sRegistro, turni: typeof sMieiTurni === 'function' ? sMieiTurni : null }[sezione];
   await f(corpo);
   // il titolo del giorno della griglia sul telefono resta: dice a quale giorno si riferiscono blocchi e totali
   const primo = corpo.querySelector(':scope > h2:not(.gr-titolo-giorno)');

@@ -1,7 +1,7 @@
 'use strict';
 // adattamento al telefono delle schermate lente e partenza
 
-// le schermate che caricano i dati dopo (proposte, rotazione, riepilogo) si adattano al telefono appena sono pronte;
+// le schermate che caricano i dati dopo (proposte, riepilogo) si adattano al telefono appena sono pronte;
 // per l'operatore aggiorno anche il numeretto degli avvisi nella barra in basso
 let adattamentoInAttesa = false;
 new MutationObserver(() => {

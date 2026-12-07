@@ -318,7 +318,7 @@ async function togliTutto() {
   const riporta = interruttore('Riporta anche le impostazioni ai valori iniziali', { acceso: false });
   const ok = await dialogoFrase({ titolo: 'Togliere tutto?', frase: 'TOGLI TUTTO', ok: 'Togli tutto',
     corpo: h('div', null,
-      avviso('attenzione', 'Vengono tolti', 'Operatori (e i loro accessi), griglia, assenze e richieste, decisioni e sostituzioni, conteggi della rotazione, giorni di chiusura.'),
+      avviso('attenzione', 'Vengono tolti', 'Operatori (e i loro accessi), griglia, assenze e richieste, decisioni e sostituzioni, conteggi del ciclo, giorni di chiusura.'),
       h('p', null, h('strong', null, 'Restano: '), 'il tuo accesso e quello degli altri coordinatori, le impostazioni (a meno che tu scelga di riportarle ai valori iniziali) e il Registro modifiche, che non si può cancellare. Se il coordinatore relativo partecipa ai turni, la sua riga resta, vuota.'),
       riporta,
       h('p', { class: 'aiuto' }, 'Prima di togliere salvo una copia automatica nella cartella backup, che puoi rimettere con «Ripristina da file». Se vuoi tenerne una anche tu, salva prima la copia.')) });

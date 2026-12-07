@@ -1,7 +1,7 @@
 # Turni ufficio
 
 Sito web per il coordinamento (coordinatore assoluto e coordinatore relativo) e gli operatori: settimane tipo su 3 settimane in ciclo continuo,
-assenze con massimale, riassegnazione proposta di numero verde / linea rossa / reception, rotazione equa a ogni ciclo.
+assenze con massimale, riassegnazione proposta di numero verde / linea rossa / reception, ciclo di 3 settimane che si ripete sempre uguale.
 
 Nessuna dipendenza esterna: solo Node.js 22.13 o superiore (database SQLite integrato).
 
@@ -62,7 +62,6 @@ Le misure di sicurezza e quello che va fatto online sono in [docs/SICUREZZA.md](
 | Linea rossa (verde + rossa): **non si spezza**, la prende una persona sola con le sue ore di verde, scelta tra chi ne ha fatte meno e ha spazio sotto il tetto. Con 5 linee rosse a settimana ce n'è una ogni mattina e la griglia segnala le mattine senza | `src/servizi/programma.js` |
 | Reception: propone chi ne ha fatte meno | `src/domain/riassegnazione.js` |
 | Sportelli: solo consigli, nessuna modifica automatica | `src/domain/riassegnazione.js` |
-| Rotazione equa a ogni ciclo, chi ha lavorato di più riceve meno | `src/domain/rotazione.js` |
 | Nulla viene applicato senza conferma dell'admin | `src/servizi/programma.js` |
 | Ogni incarico scoperto si decide voce per voce (sostituito o lasciato scoperto); le decisioni si annullano e spariscono se l'assenza viene annullata | `src/servizi/programma.js`, `src/servizi/coperture.js` |
 | Migliore scelta per ogni incarico, con i motivi (libero, conosce l'incarico, meno sostituzioni) | `src/domain/riassegnazione.js` (`classificaCandidati`) |
@@ -76,7 +75,7 @@ Le misure di sicurezza e quello che va fatto online sono in [docs/SICUREZZA.md](
 | Le persone sono in **ordine alfabetico** in tutte le liste, nella griglia e nell'Excel esportato; la posizione serve solo a collegare le righe «OPERATORE n» di un file Excel | `src/servizi/programma.js` |
 | **Controlli sulla griglia**: contatori (verde 41 h su 36, linee rosse, reception), in fondo i **totali di ogni giorno** (ore di verde, linea rossa e reception, con la scritta «manca» o «di troppo» se non sono una al giorno), celle in rosso se uno supera il tetto o due persone hanno la stessa reception o linea rossa, avvisi prima di stampare o esportare. Sono avvisi, non blocchi | `src/servizi/programma.js`, `public/*.js` |
 | La griglia dice che si sta modificando il **modello** (vale ogni 3 settimane); chi cambia una cella di un assente deve confermare | `public/*.js` |
-| **Cicli dell'anno**: ogni ciclo di 3 settimane si ripete uguale (la rotazione è facoltativa). Il menu in cima alla griglia elenca i cicli da gennaio di quest'anno alla fine dell'anno prossimo, divisi per anno: scegliendone uno la griglia mostra le date vere di quelle settimane, le feste e le assenze approvate; «Torna a oggi» riporta al ciclo in corso | `public/griglia.js` |
+| **Cicli dell'anno**: ogni ciclo di 3 settimane si ripete uguale: le persone sanno già cosa fare, quindi la schermata «Rotazione» non c'è più (la griglia si può sempre cambiare a mano). Il menu in cima alla griglia elenca i cicli da gennaio di quest'anno alla fine dell'anno prossimo, divisi per anno: scegliendone uno la griglia mostra le date vere di quelle settimane, le feste e le assenze approvate; «Torna a oggi» riporta al ciclo in corso | `public/griglia.js` |
 | Percorso unico per le assenze: approvi → «questa assenza lascia N incarichi da coprire» → «Decidi ora» → proposte | `public/*.js` |
 | Operatore: settimana a schede, assenze anche su più giorni, risposta della coordinatrice visibile (anche il "no") | `public/*.js`, `src/servizi/assenze.js` |
 | Import/export Excel, stampa PDF, immagine PNG. L'import vuole fogli chiamati «SETT. TIPO 1/2/3», le persone nella colonna A dalla riga 8 («OPERATORE 1», «OPERATORE 2»… oppure i nomi), gli incarichi nelle colonne B-K e le ore di verde nella colonna M. **Gli operatori che mancano li crea l'importazione** («OPERATORE n» sempre; i nomi veri solo se il programma è vuoto). «Scarica modello» dà un file vuoto già nel formato giusto. Il tipo di incarico si riconosce dal testo della cella: VERDE, VERDE ROSSO, RECEPTION (anche «RECEPTION 2»), ALTRO o solo X, qualsiasi altro testo è uno sportello col suo nome. Le ore stanno per riga (colonna M) e si dividono tra le celle di verde della riga senza cambiare il totale | `src/servizi/excel.js`, `src/domain/incarichi.js`, `public/*.js` |
@@ -89,7 +88,7 @@ Il massimale conta gli operatori assenti **per fascia** (mattina e pomeriggio se
 pesa su entrambe. Una richiesta in attesa o rifiutata non conta e non lascia incarichi da coprire: succede solo dopo l'approvazione.
 
 Le **ore extra** sono le ore di numero verde fatte in più da chi sostituisce un collega (si contano quando si conferma la sostituzione): la
-rotazione le somma alle ore di verde della griglia, così chi ha lavorato di più riceve meno incarichi nel ciclo dopo.
+le proposte di sostituzione ne tengono conto: a parità, viene proposto prima chi ne ha fatte meno nelle 3 settimane.
 
 ## Sicurezza
 
