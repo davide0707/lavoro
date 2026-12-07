@@ -23,7 +23,7 @@ function settimanaTipoDi(iso) {
   return a ? tipoSettimana(iso, a) : null;
 }
 
-// un ciclo = 3 settimane di fila dal lunedì di inizio ciclo (impostazioni). Il numero 0 per le persone è il «Ciclo 1»
+// un ciclo = 3 settimane di fila dal lunedì di inizio ciclo (impostazioni), numerati da 0 senza fermarsi mai
 const cicloDi = (iso) => Math.floor(Math.round((Date.parse(lunedi(iso)) - Date.parse(lunedi(stato.imp.ancora_ciclo))) / 604800000) / 3);
 const inizioCiclo = (n) => piu(lunedi(stato.imp.ancora_ciclo), n * 21);
 // nome di un operatore dal suo id (serve anche a proposte e registro)
@@ -32,6 +32,13 @@ const nomeOp = (id) => stato.operatori.find((o) => o.id === id)?.nome ?? `#${id}
 function periodoCicloBreve(n) {
   const da = inizioCiclo(n), a = piu(da, 18);
   return da.slice(5, 7) === a.slice(5, 7) ? `${Number(da.slice(8, 10))}–${dataBreve(a)}` : `${dataBreve(da)} – ${dataBreve(a)}`;
+}
+// per le persone i cicli ripartono da 1 ogni anno: un ciclo è dell'anno in cui comincia (quello di fine dicembre resta dell'anno vecchio)
+function numeroNellAnno(n) {
+  const inizioAnno = `${inizioCiclo(n).slice(0, 4)}-01-01`;
+  let primo = Math.max(0, cicloDi(inizioAnno));
+  if (inizioCiclo(primo) < inizioAnno) primo += 1;
+  return n - primo + 1;
 }
 // i cicli del menu della griglia, divisi per anno: da quello che contiene il 1° gennaio di quest'anno
 // (o dal primo ciclo, se il programma è partito dopo) fino alla fine dell'anno prossimo
@@ -253,7 +260,7 @@ async function sGriglia(el) {
   const sceltaCiclo = conAncora ? h('select', { class: 'gr-ciclo', 'aria-label': 'Ciclo da guardare',
     onchange: (e) => { stato.cicloGriglia = Number(e.target.value); vistaAdmin(); } },
   cicliPerAnno().map(([anno, cicli]) => h('optgroup', { label: String(anno) }, cicli.map((n) => h('option', { value: n, selected: n === ciclo },
-    `Ciclo ${n + 1} · ${periodoCicloBreve(n)}${n === cicloOggi ? ' (in corso)' : ''}`))))) : null;
+    `Ciclo ${numeroNellAnno(n)} · ${periodoCicloBreve(n)}${n === cicloOggi ? ' (in corso)' : ''}`))))) : null;
   const tornaOggi = ciclo === cicloOggi && settimanaGriglia === corrente ? null
     : bottone('Torna a oggi', { classe: 'piccolo', azione: () => { stato.cicloGriglia = null; settimanaGriglia = corrente ?? 1; stato.giornoMobile = undefined; vistaAdmin(); } });
   const cicloPassato = conAncora && piu(inizioCiclo(ciclo), 18) < oggi()
@@ -370,7 +377,7 @@ async function sGriglia(el) {
   const piedeTotali = () => h('tfoot', { class: 'gr-totali' }, rigaTotale('Verde del giorno', 'verde'), rigaTotale('Linee rosse', 'rosso'), rigaTotale('Reception', 'reception'));
 
   tab = h('table', { id: 'tabella-griglia', class:`dati griglia${cambiamenti ? ' con-cambi' : ''}`, role: 'grid', 'aria-label': `Griglia settimana tipo ${settimanaGriglia}` },
-    h('caption', { class: 'solo-stampa' }, cambiamenti ? `Settimana dal ${fmt(lun)} al ${fmt(piu(lun, 4))} (settimana tipo ${settimanaGriglia}) con i cambiamenti` : `Settimana tipo ${settimanaGriglia}${lunVisto ? ` · ciclo ${ciclo + 1}: ${intervalloBreve(lunVisto)} ${lunVisto.slice(0, 4)}` : ''}`),
+    h('caption', { class: 'solo-stampa' }, cambiamenti ? `Settimana dal ${fmt(lun)} al ${fmt(piu(lun, 4))} (settimana tipo ${settimanaGriglia}) con i cambiamenti` : `Settimana tipo ${settimanaGriglia}${lunVisto ? ` · ciclo ${numeroNellAnno(ciclo)} del ${inizioCiclo(ciclo).slice(0, 4)}: ${intervalloBreve(lunVisto)} ${lunVisto.slice(0, 4)}` : ''}`),
     h('thead', null,
       h('tr', null, h('th', { rowspan: 2, scope: 'col', class: 'gr-col-nome', 'data-png': 'Operatore' }, 'Operatore'),
         GIORNI.map((nome, i) => {
