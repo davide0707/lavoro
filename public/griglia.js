@@ -22,11 +22,27 @@ function settimanaTipoDi(iso) {
   const a = stato.imp?.ancora_ciclo;
   return a ? tipoSettimana(iso, a) : null;
 }
-// lunedì di questa settimana (se è quella) oppure della prossima volta in cui la settimana tipo n si ripete
-function lunediSettimanaTipo(n) {
-  const att = lunedi(oggi());
-  const corr = settimanaTipoDi(att);
-  return corr ? piu(att, 7 * ((((n - corr) % 3) + 3) % 3)) : null;
+
+// un ciclo = 3 settimane di fila dal lunedì di inizio ciclo (impostazioni). Il numero 0 per le persone è il «Ciclo 1»
+const cicloDi = (iso) => Math.floor(Math.round((Date.parse(lunedi(iso)) - Date.parse(lunedi(stato.imp.ancora_ciclo))) / 604800000) / 3);
+const inizioCiclo = (n) => piu(lunedi(stato.imp.ancora_ciclo), n * 21);
+const periodoCiclo = (n) => `dal ${fmt(inizioCiclo(n)).slice(0, 5)} al ${fmt(piu(inizioCiclo(n), 18)).slice(0, 5)}`;
+// dal lunedì della prima settimana al venerdì della terza: "7–25 dic", "28 dic – 15 gen"
+function periodoCicloBreve(n) {
+  const da = inizioCiclo(n), a = piu(da, 18);
+  return da.slice(5, 7) === a.slice(5, 7) ? `${Number(da.slice(8, 10))}–${dataBreve(a)}` : `${dataBreve(da)} – ${dataBreve(a)}`;
+}
+// i cicli del menu della griglia, divisi per anno: da quello che contiene il 1° gennaio di quest'anno
+// (o dal primo ciclo, se il programma è partito dopo) fino alla fine dell'anno prossimo
+function cicliPerAnno() {
+  const anno = Number(oggi().slice(0, 4));
+  const gruppi = new Map();
+  for (let n = Math.max(0, cicloDi(`${anno}-01-01`)); n <= cicloDi(`${anno + 1}-12-31`); n++) {
+    const a = Number(inizioCiclo(n).slice(0, 4));
+    if (!gruppi.has(a)) gruppi.set(a, []);
+    gruppi.get(a).push(n);
+  }
+  return [...gruppi];
 }
 
 // la griglia è il modello: una cella vale in tutte le settimane tipo N. Se in quei giorni la persona è assente chiedo conferma
@@ -125,6 +141,9 @@ function grigliaVuota() {
 
 async function sGriglia(el) {
   const corrente = settimanaTipoDi(oggi());
+  const conAncora = Boolean(stato.imp?.ancora_ciclo);
+  const cicloOggi = conAncora ? Math.max(0, cicloDi(oggi())) : 0;
+  const ciclo = stato.cicloGriglia ?? cicloOggi;
   const giornoOggi = giornoDi(oggi());
   const tel = mobile();
   // «Mostra cambiamenti» disegna frecce sulla tabella: sul telefono non c'è, la griglia è a giorno
@@ -134,13 +153,13 @@ async function sGriglia(el) {
   if (cambiamenti) settimanaGriglia = settimanaTipoDi(lunSel) ?? settimanaGriglia;
   const lun = cambiamenti ? lunSel : lunedi(oggi());
   // date sotto i giorni: quelle della settimana scelta o, per la settimana tipo, della prossima volta che capita
-  const lunVisto = cambiamenti ? lun : lunediSettimanaTipo(settimanaGriglia);
-  const evidenziaOggi = (cambiamenti ? lunSel === lunedi(oggi()) : corrente === settimanaGriglia) && giornoOggi < 5;
+  const lunVisto = cambiamenti ? lun : conAncora ? piu(inizioCiclo(ciclo), 7 * (settimanaGriglia - 1)) : null;
+  const evidenziaOggi = lunVisto === lunedi(oggi()) && giornoOggi < 5;
   const periodo = String(stato.periodoModifiche ?? 7);
   const [celle, sett, modifiche, controlli] = await Promise.all([
     prova(() => api('GET', `/api/griglia/${settimanaGriglia}`)),
     cambiamenti ? api('GET', `/api/cambiamenti?da=${lun}&a=${piu(lun, 4)}`).catch(() => null)
-      : evidenziaOggi ? api('GET', `/api/assenze?da=${lun}&a=${piu(lun, 4)}`).then((assenze) => ({ assenze })).catch(() => null) : null,
+      : lunVisto ? api('GET', `/api/assenze?da=${lunVisto}&a=${piu(lunVisto, 4)}`).then((assenze) => ({ assenze })).catch(() => null) : null,
     cambiamenti && periodo !== '0' ? api('GET', `/api/griglia/${settimanaGriglia}/modifiche?da=${piu(oggi(), -Number(periodo))}`).catch(() => []) : [],
     api('GET', '/api/griglia-controlli').catch(() => null),
   ]);
@@ -194,7 +213,7 @@ async function sGriglia(el) {
     ctrl.doppioni.length ? chip(`${ctrl.doppioni.length} ${ctrl.doppioni.length === 1 ? 'incarico con' : 'incarichi con'} due persone`, 'no', 'Reception o linea rossa assegnata a due persone nella stessa fascia') : null,
     // gli obiettivi di partenza sono quelli di un ufficio di 15 persone: chi ne ha di meno li deve adattare
     quadra ? null : h('button', { type: 'button', class: 'link', onclick: () => apri('impostazioni') }, 'Cambia gli obiettivi')],
-    tel ? null : h('span', { class: 'gr-quando' }, `Stai modificando il modello: ogni cambio vale per tutte le settimane tipo ${settimanaGriglia}, una ogni 3.`));
+    tel ? null : h('span', { class: 'gr-quando' }, `Ogni ciclo si ripete uguale: un cambio qui vale per la settimana ${settimanaGriglia} di tutti i cicli.`));
   const dettagliAvvisi = avvisiQui.length ? h('details', { class: 'gr-dettagli no-stampa' }, h('summary', null, `Cosa non torna (${avvisiQui.length})`),
     h('ul', null, avvisiQui.map((a) => h('li', null, virgola(a.replace(`Settimana ${settimanaGriglia}: `, '')))))) : null;
   const legenda = h('div', { class: 'gr-legenda', 'aria-label': 'Legenda degli incarichi' },
@@ -225,10 +244,20 @@ async function sGriglia(el) {
     return;
   }
 
-  const sceltaSettimana = (corto) => segmentato([1, 2, 3].map((n) => [n, corto ? `Sett. ${n}` : `Settimana ${n}${n === corrente ? ' (in corso)' : ''}`]), settimanaGriglia,
+  const sceltaSettimana = (corto) => segmentato([1, 2, 3].map((n) => [n, corto ? `Sett. ${n}` : `Settimana ${n}${ciclo === cicloOggi && n === corrente ? ' (in corso)' : ''}`]), settimanaGriglia,
     (n) => { settimanaGriglia = n; vistaAdmin(); }, { etichetta: 'Settimana tipo', largo: corto });
-  const quandoSett = lunediSettimanaTipo(settimanaGriglia)
-    ? `${settimanaGriglia === corrente ? 'In corso' : 'Prossima volta'}: ${intervalloBreve(lunediSettimanaTipo(settimanaGriglia))}` : '';
+  const quandoSett = lunVisto
+    ? `${lunVisto === lunedi(oggi()) ? 'In corso' : lunVisto < lunedi(oggi()) ? 'Già passata' : 'In arrivo'}: ${intervalloBreve(lunVisto)}${lunVisto.slice(0, 4) === oggi().slice(0, 4) ? '' : ` ${lunVisto.slice(0, 4)}`}` : '';
+  // menu dei cicli dell'anno: la griglia è sempre la stessa, cambiano le date (e si vedono le assenze di quelle settimane)
+  const sceltaCiclo = conAncora ? h('select', { class: 'gr-ciclo', 'aria-label': 'Ciclo da guardare',
+    onchange: (e) => { stato.cicloGriglia = Number(e.target.value); vistaAdmin(); } },
+  cicliPerAnno().map(([anno, cicli]) => h('optgroup', { label: String(anno) }, cicli.map((n) => h('option', { value: n, selected: n === ciclo },
+    `Ciclo ${n + 1} · ${periodoCicloBreve(n)}${n === cicloOggi ? ' (in corso)' : ''}`))))) : null;
+  const tornaOggi = ciclo === cicloOggi && settimanaGriglia === corrente ? null
+    : bottone('Torna a oggi', { classe: 'piccolo', azione: () => { stato.cicloGriglia = null; settimanaGriglia = corrente ?? 1; stato.giornoMobile = undefined; vistaAdmin(); } });
+  const cicloPassato = conAncora && piu(inizioCiclo(ciclo), 18) < oggi()
+    ? avviso('info', 'Ciclo già passato', 'Qui vedi la griglia di oggi. Se nel frattempo è cambiata, com\'era lo dice «Mostra cambiamenti» dal computer.') : null;
+  cicloPassato?.classList.add('compatto', 'no-stampa');
 
   // telefono: un giorno alla volta, con gli operatori in elenco e due blocchi grandi (mattina e pomeriggio) da toccare
   if (tel) {
@@ -275,7 +304,7 @@ async function sGriglia(el) {
     cerca.addEventListener('input', filtra);
     filtra();
     aggiungi(el,
-      h('div', { class: 'gr-comandi no-stampa' }, sceltaSettimana(true), h('div', { class: 'gr-quando' }, quandoSett), giorni), striscia,
+      h('div', { class: 'gr-comandi no-stampa' }, h('div', { class: 'gr-ciclo-riga' }, sceltaCiclo, tornaOggi), sceltaSettimana(true), h('div', { class: 'gr-quando' }, quandoSett), giorni), cicloPassato, striscia,
       (celle || []).length ? null : grigliaVuota(),
       // se qualcosa non torna lo dico subito, altrimenti i contatori stanno in fondo
       avvisiQui.length || !quadra ? [chips, dettagliAvvisi] : null,
@@ -295,7 +324,7 @@ async function sGriglia(el) {
 
   const interruttoreCambi = interruttore('Mostra cambiamenti', { acceso: cambiamenti, aiuto: null,
     // accendendolo guardo la settimana vera della settimana tipo che stavo vedendo (non quella di oggi)
-    cambia: () => { stato.cambiamenti = !cambiamenti; if (!cambiamenti) stato.settimanaCambiamenti = lunediSettimanaTipo(settimanaGriglia) ?? undefined; stato.voceScelta = null; vistaAdmin(); } });
+    cambia: () => { stato.cambiamenti = !cambiamenti; if (!cambiamenti) stato.settimanaCambiamenti = lunVisto ?? undefined; else if (conAncora) stato.cicloGriglia = Math.max(0, cicloDi(lun)); stato.voceScelta = null; vistaAdmin(); } });
   const vaiSettimana = (d) => { stato.settimanaCambiamenti = d; stato.voceScelta = null; vistaAdmin(); };
   const sceltaPeriodo = h('select', { 'aria-label': 'Periodo delle modifiche alla settimana tipo', onchange: () => { stato.periodoModifiche = Number(sceltaPeriodo.value); vistaAdmin(); } },
     Object.entries(PERIODI_MODIFICHE).map(([k, t]) => h('option', { value: k, selected: k === periodo }, `Modifiche: ${t}`)));
@@ -304,7 +333,7 @@ async function sGriglia(el) {
       bottone('Settimana precedente', { icona: 'chevron-sinistra', soloIcona: true, azione: () => vaiSettimana(piu(lun, -7)) }),
       h('span', { class: 'periodo' }, `${fmt(lun)} – ${fmt(piu(lun, 4))}`),
       bottone('Settimana successiva', { icona: 'chevron-destra', soloIcona: true, azione: () => vaiSettimana(piu(lun, 7)) }),
-      bottone('Questa settimana', { azione: () => vaiSettimana(lunedi(oggi())) })) : sceltaSettimana(false),
+      bottone('Questa settimana', { azione: () => vaiSettimana(lunedi(oggi())) })) : [sceltaCiclo, sceltaSettimana(false), tornaOggi],
     h('span', { class: 'gr-quando' }, cambiamenti ? `Settimana tipo ${settimanaGriglia}` : quandoSett),
     h('span', { class: 'gr-spazio' }),
     cambiamenti ? sceltaPeriodo : null,
@@ -340,7 +369,7 @@ async function sGriglia(el) {
   const piedeTotali = () => h('tfoot', { class: 'gr-totali' }, rigaTotale('Verde del giorno', 'verde'), rigaTotale('Linee rosse', 'rosso'), rigaTotale('Reception', 'reception'));
 
   tab = h('table', { id: 'tabella-griglia', class:`dati griglia${cambiamenti ? ' con-cambi' : ''}`, role: 'grid', 'aria-label': `Griglia settimana tipo ${settimanaGriglia}` },
-    h('caption', { class: 'solo-stampa' }, cambiamenti ? `Settimana dal ${fmt(lun)} al ${fmt(piu(lun, 4))} (settimana tipo ${settimanaGriglia}) con i cambiamenti` : `Settimana tipo ${settimanaGriglia}${lunVisto ? ` · ${settimanaGriglia === corrente ? 'questa settimana' : 'prossima volta'}: ${intervalloBreve(lunVisto)}` : ''}`),
+    h('caption', { class: 'solo-stampa' }, cambiamenti ? `Settimana dal ${fmt(lun)} al ${fmt(piu(lun, 4))} (settimana tipo ${settimanaGriglia}) con i cambiamenti` : `Settimana tipo ${settimanaGriglia}${lunVisto ? ` · ciclo ${ciclo + 1}: ${intervalloBreve(lunVisto)} ${lunVisto.slice(0, 4)}` : ''}`),
     h('thead', null,
       h('tr', null, h('th', { rowspan: 2, scope: 'col', class: 'gr-col-nome', 'data-png': 'Operatore' }, 'Operatore'),
         GIORNI.map((nome, i) => {
@@ -482,7 +511,7 @@ async function sGriglia(el) {
     os.observe(tab);
   }
 
-  aggiungi(el, striscia, (celle || []).length ? null : grigliaVuota(), barra, barraFiltri, chips, dettagliAvvisi,
+  aggiungi(el, striscia, (celle || []).length ? null : grigliaVuota(), barra, cambiamenti ? null : cicloPassato, barraFiltri, chips, dettagliAvvisi,
     cambiamenti && cambi.voci.length ? banner : null, contenitore,
     h('div', { class: 'gr-piede' }, legenda,
       h('span', { class: 'aiuto no-stampa' }, 'Clic o Invio su una cella per modificarla · trascina per copiare · frecce per spostarti · Canc per svuotare · Ctrl+Z per annullare')),

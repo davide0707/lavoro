@@ -3,10 +3,7 @@
 
 const nomeOp = (id) => stato.operatori.find((o) => o.id === id)?.nome ?? `#${id}`;
 
-// un ciclo = 3 settimane di fila dal lunedì di inizio ciclo (impostazioni). Il ciclo 1 è il primo
-const cicloDi = (iso) => Math.floor(Math.round((Date.parse(lunedi(iso)) - Date.parse(lunedi(stato.imp.ancora_ciclo))) / 604800000) / 3);
-const inizioCiclo = (n) => piu(lunedi(stato.imp.ancora_ciclo), n * 21);
-const periodoCiclo = (n) => `dal ${fmt(inizioCiclo(n)).slice(0, 5)} al ${fmt(piu(inizioCiclo(n), 18)).slice(0, 5)}`;
+// cicloDi, inizioCiclo e periodoCiclo sono in griglia.js
 
 // un passo della rotazione: numero, titolo, frase e contenuto
 const scPasso = (n, titolo, frase, ...contenuto) => h('section', { class: 'sc-passo', 'aria-label': `Passo ${n}: ${titolo}` },

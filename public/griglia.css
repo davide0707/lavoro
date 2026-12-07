@@ -218,3 +218,8 @@ dialog.popover.gr-pop { width: 360px; }
   .avvisi-stampa { display: block; font-weight: 400; color: #000; }
   .gr-legenda .incarico { border: 1px solid #000; background: #fff; color: #000; }
 }
+
+/* menu dei cicli dell'anno */
+.gr-ciclo { min-height: var(--h-tocco); max-width: 100%; font-weight: 600; }
+.gr-ciclo-riga { display: flex; align-items: center; gap: var(--s-2); margin-bottom: var(--s-2); }
+.gr-ciclo-riga .gr-ciclo { flex: 1; min-width: 0; }

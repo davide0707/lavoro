@@ -18,7 +18,7 @@ const SOTTOTITOLI = {
   griglia: 'Chi fa cosa, giorno per giorno, nelle tre settimane che si ripetono (M = mattina, P = pomeriggio).',
   richieste: 'Richieste da approvare, assenze da inserire e assenze già approvate.',
   proposte: 'Chi sostituisce le persone assenti: il programma propone, tu controlli e confermi.',
-  rotazione: 'Quanto ha fatto ognuno nel ciclo e proposta per il ciclo nuovo.',
+  rotazione: 'Facoltativa: se non fai niente ogni ciclo resta uguale. Qui vedi quanto ha fatto ognuno e puoi proporre dei cambi.',
   riepilogo: 'Assenze, ore di numero verde e sostituzioni di ogni persona nel mese, da stampare.',
   operatori: 'Chi lavora in ufficio, chi può entrare nel sito e chi va ancora invitato.',
   impostazioni: 'Le regole che il programma usa per assenze, numero verde e ciclo delle settimane.',
