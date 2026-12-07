@@ -193,3 +193,5 @@ table.dati tfoot td.num { text-align: right; }
   .riepilogo .dettagli-riepilogo { break-before: page; }
 }
 .sc-prima-dopo { display: inline-flex; align-items: center; gap: var(--s-1); }
+
+.sc-nota-riga.info { color: var(--testo-2); }

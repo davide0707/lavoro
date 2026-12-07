@@ -24,7 +24,7 @@ const TIPI_INCARICO = ['VERDE', 'VERDE ROSSO', 'RECEPTION', 'SPORTELLO', 'ALTRO'
 const TIPI_SOSTITUZIONE = [...TIPI_INCARICO, 'ROSSO'];
 const LIMITI = { operatori: 500, assegnazioni: 20000, chiusure: 5000, assenze: 60000, coperture: 60000, sostituzioni: 120000, conteggi: 60000 };
 
-// ---------- lettura dello stato attuale ----------
+// lettura dello stato attuale
 
 function contenutoAttuale(db) {
   const tutte = (sql) => db.prepare(sql).all().map((r) => ({ ...r }));
@@ -55,7 +55,7 @@ function salvaConfigurazione(db, sess) {
   return { formato: FORMATO, versione: VERSIONE, creato_il: Date.now(), contenuto, controllo: controllo(contenuto) };
 }
 
-// ---------- controllo del file ----------
+// controllo del file
 // Il file arriva da fuori: si accetta solo se ogni valore è del tipo giusto, nei limiti e coerente con gli altri.
 // Se c'è anche un solo problema non si cambia niente.
 
@@ -182,7 +182,7 @@ function validaFile(file) {
   return file;
 }
 
-// ---------- copia di sicurezza prima di cambiare ----------
+// copia di sicurezza prima di cambiare
 
 function copiaDiSicurezza(db, cartella, etichetta) {
   if (!cartella) return [];
@@ -207,7 +207,7 @@ function copiaDiSicurezza(db, cartella, etichetta) {
   return nomi;
 }
 
-// ---------- cambiare i dati ----------
+// cambiare i dati
 
 const TABELLE_DA_SVUOTARE = ['notifiche', 'avvisi', 'sostituzioni', 'coperture', 'proposte', 'assenze', 'assegnazioni', 'conteggi', 'chiusure'];
 

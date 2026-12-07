@@ -281,19 +281,43 @@ async function sGriglia(el) {
       h('span', { class: 'gr-giorno-nome' }, nome.slice(0, 3)), h('span', { class: 'gr-giorno-data' }, d ? dataBreve(d) : ''));
     }));
     const dataScelta = dataDi(g);
-    const blocco = (o, f) => {
-      const chiave = `${o.id}|${g}|${f}`;
+    const blocco = (o, f, gg = g) => {
+      const chiave = `${o.id}|${gg}|${f}`;
       const c = mappa.get(chiave);
       const assente = assenti.has(chiave);
       const problemi = problemaCella(o, c, chiave);
       return h('button', { type: 'button', class: ['gr-blocco', c ? classeTipo(c) : 'vuota', assente ? 'assente' : '', problemi.length ? 'vincolo' : ''].filter(Boolean).join(' '),
-        'aria-label': `${o.nome}, ${GIORNI[g]} ${fasciaEstesa(f)}: ${descrivi(c)}${assente ? `, ${testoAssenza(assenti.get(chiave)).toLowerCase()}` : ''}${problemi.length ? `. Attenzione: ${problemi.join('; ')}` : ''}`,
-        onclick: (ev) => modificaCella(ev.currentTarget, o, g, f, c, assente ? assenti.get(chiave) : null) },
+        'aria-label': `${o.nome}, ${GIORNI[gg]} ${fasciaEstesa(f)}: ${descrivi(c)}${assente ? `, ${testoAssenza(assenti.get(chiave)).toLowerCase()}` : ''}${problemi.length ? `. Attenzione: ${problemi.join('; ')}` : ''}`,
+        onclick: (ev) => modificaCella(ev.currentTarget, o, gg, f, c, assente ? assenti.get(chiave) : null) },
       h('span', { class: 'gr-fascia' }, f === 'M' ? 'Mattina' : 'Pomeriggio'),
       c ? h('span', { class: 'gr-incarico' }, h('span', { class: 'sigla', 'aria-hidden': 'true' }, SIGLE[c.tipo] ?? c.tipo), h('span', { class: 'gr-nome' }, nomeIncarico(c)), c.ore ? h('span', { class: 'ore' }, `${numIt(c.ore)} h`) : null)
         : h('span', { class: 'gr-libero' }, icona('piu'), 'Libero'),
       assente ? h('span', { class: 'gr-assenza' }, icona('calendario-x'), testoAssenza(assenti.get(chiave))) : null);
     };
+    // due modi di guardare: un giorno con tutte le persone, oppure una persona con tutta la settimana
+    const perPersona = stato.vistaTelefono === 'persona';
+    const sceltaVista = segmentato([['giorno', 'Per giorno'], ['persona', 'Per persona']], perPersona ? 'persona' : 'giorno',
+      (k) => { stato.vistaTelefono = k; vistaAdmin(); }, { etichetta: 'Come guardare la griglia', largo: true });
+    if (perPersona) {
+      const o = stato.operatori.find((x) => x.id === stato.personaTelefono) ?? stato.operatori[0];
+      const ore = orePerOp.get(o.id) ?? 0;
+      const scegli = h('select', { class: 'gr-ciclo', 'aria-label': 'Persona da guardare', onchange: (e) => { stato.personaTelefono = Number(e.target.value); vistaAdmin(); } },
+        stato.operatori.map((x) => h('option', { value: x.id, selected: x.id === o.id }, x.nome)));
+      const settimana = GIORNI.map((nome, i) => {
+        const d = dataDi(i);
+        return h('li', { class: 'gr-op' },
+          h('div', { class: 'gr-op-testa' }, h('b', null, d ? dataLunga(d) : nome), d === oggi() ? badge('oggi', 'Oggi') : null,
+            d && chiuso(d) ? Object.assign(badge('neutro', 'Chiuso'), { title: chiuso(d) }) : null),
+          h('div', { class: 'gr-op-blocchi' }, blocco(o, 'M', i), blocco(o, 'P', i)));
+      });
+      aggiungi(el,
+        h('div', { class: 'gr-comandi no-stampa' }, h('div', { class: 'gr-ciclo-riga' }, sceltaCiclo, tornaOggi), sceltaSettimana(true), h('div', { class: 'gr-quando' }, quandoSett), sceltaVista), cicloPassato, striscia,
+        (celle || []).length ? null : grigliaVuota(),
+        avvisiQui.length || !quadra ? [chips, dettagliAvvisi] : null,
+        h('div', { class: 'gr-persona-scelta' }, avatar(o.nome), scegli, ore ? badge(ore > tetto ? 'no' : 'neutro', `Verde ${numIt(ore)} h`) : null),
+        h('ul', { class: 'gr-elenco' }, settimana), avvisiQui.length || !quadra ? null : chips, legenda);
+      return;
+    }
     const righe = stato.operatori.map((o) => {
       const ore = orePerOp.get(o.id) ?? 0;
       return h('li', { class: 'gr-op', 'data-nome': o.nome.toLowerCase() },
@@ -312,7 +336,7 @@ async function sGriglia(el) {
     cerca.addEventListener('input', filtra);
     filtra();
     aggiungi(el,
-      h('div', { class: 'gr-comandi no-stampa' }, h('div', { class: 'gr-ciclo-riga' }, sceltaCiclo, tornaOggi), sceltaSettimana(true), h('div', { class: 'gr-quando' }, quandoSett), giorni), cicloPassato, striscia,
+      h('div', { class: 'gr-comandi no-stampa' }, h('div', { class: 'gr-ciclo-riga' }, sceltaCiclo, tornaOggi), sceltaSettimana(true), h('div', { class: 'gr-quando' }, quandoSett), sceltaVista, giorni), cicloPassato, striscia,
       (celle || []).length ? null : grigliaVuota(),
       // se qualcosa non torna lo dico subito, altrimenti i contatori stanno in fondo
       avvisiQui.length || !quadra ? [chips, dettagliAvvisi] : null,

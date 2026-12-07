@@ -37,7 +37,7 @@ function ambiente(nOp = 5) {
 // il prossimo lunedì dopo oggi (in ora italiana)
 const prossimoLunedi = () => aggiungiGiorni(lunediDi(oggi()), 7);
 
-// ---------- feste ----------
+// feste
 
 test('feste: Pasqua e Pasquetta di più anni, feste a data fissa', () => {
   // date note: Pasqua 2024 = 31 marzo, 2025 = 20 aprile, 2026 = 5 aprile, 2027 = 28 marzo, 2038 = 25 aprile
@@ -51,7 +51,7 @@ test('feste: Pasqua e Pasquetta di più anni, feste a data fissa', () => {
   assert.equal(festiviNazionali(2026).size, 12);
 });
 
-// ---------- giorni di chiusura ----------
+// giorni di chiusura
 
 test('chiusure: la coordinatrice aggiunge e toglie, le feste nazionali non si toccano', () => {
   const { db, admin, operatore } = ambiente(3);
@@ -131,7 +131,7 @@ test('riepilogo: i giorni di chiusura non contano e si elencano', () => {
   assert.equal(r.totali.assenza_giorni, 0);
 });
 
-// ---------- operatori disattivati ----------
+// operatori disattivati
 
 test('disattivare un operatore: non entra più, sparisce dalle proposte, lo storico resta; si può riattivare', () => {
   const { db, admin, ops, operatore, lim } = ambiente(4);
@@ -170,7 +170,7 @@ test('disattivare un operatore: non entra più, sparisce dalle proposte, lo stor
   assert.deepEqual(verificaRegistro(db), { ok: true });
 });
 
-// ---------- controlli sulla griglia ----------
+// controlli sulla griglia
 
 test('controlli della griglia: ore di verde, linee rosse, reception, tetto a testa e due persone sullo stesso incarico', () => {
   const { db, admin, ops } = ambiente(4);

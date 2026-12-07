@@ -197,6 +197,31 @@ function rinominaCoordinatore(db, sess, id, { nome } = {}) {
   });
 }
 
+// un operatore che ha già il suo accesso diventa coordinatore relativo: tiene nome utente e password e resta nei turni.
+// Alla prossima entrata attiva la verifica a due passaggi, come ogni coordinatore. Lo decide solo l'assoluto.
+function promuoviOperatore(db, sess, operatoreId) {
+  richiediAssoluto(db, sess);
+  return trans(db, () => {
+    const u = db.prepare('SELECT u.id, u.login, u.ruolo, o.nome, o.attivo FROM utenti u JOIN operatori o ON o.id = u.operatore_id WHERE u.operatore_id = ?').get(operatoreId);
+    if (!u) throw new ErroreApp('SENZA_ACCESSO', 'Questa persona non ha ancora un accesso al sito: invitala come coordinatore relativo da «Coordinatori»', 409);
+    if (u.ruolo !== 'operatore') throw new ErroreApp('GIA_COORDINATORE', 'Questa persona è già un coordinatore', 409);
+    if (!u.attivo) throw new ErroreApp('OPERATORE_DISATTIVATO', 'Questa persona è disattivata: prima riattivala', 409);
+    const attivi = relativiAttivi(db);
+    if (attivi.length >= MAX_COORDINATORI_RELATIVI) throw limiteRaggiunto(attivi);
+    // come per un invito nuovo: gli inviti da relativo non ancora usati lasciano il posto a questa persona
+    const inAttesa = db.prepare('SELECT id FROM inviti_coordinatori WHERE utente_id IS NULL AND usato_il IS NULL AND scade_il > ? ORDER BY id').all(Date.now());
+    for (const x of inAttesa.slice(0, Math.max(0, attivi.length + inAttesa.length - MAX_COORDINATORI_RELATIVI + 1))) {
+      db.prepare('UPDATE inviti_coordinatori SET scade_il = 0 WHERE id = ?').run(x.id);
+    }
+    db.prepare("UPDATE utenti SET ruolo = 'admin', livello = 'relativo', nome = ?, totp_segreto = NULL, totp_attivo = 0 WHERE id = ?").run(u.nome, u.id);
+    // i codici da operatore ancora aperti non servono più, e chi era dentro il sito rientra con i permessi nuovi
+    db.prepare('UPDATE inviti SET scade_il = 0 WHERE operatore_id = ? AND usato_il IS NULL').run(operatoreId);
+    db.prepare('DELETE FROM sessioni WHERE utente_id = ?').run(u.id);
+    registra(db, sess.utente_id, 'operatore_promosso', { id: u.id, operatore_id: operatoreId, login: u.login, nome: u.nome });
+    return { ok: true, login: u.login };
+  });
+}
+
 module.exports = {
-  elencoCoordinatori, invitaCoordinatore, annullaInvitoCoordinatore, impostaAttivoCoordinatore, ripristinaAccessoCoordinatore, impostaCalendario, rinominaCoordinatore, loginDaNome,
+  promuoviOperatore, elencoCoordinatori, invitaCoordinatore, annullaInvitoCoordinatore, impostaAttivoCoordinatore, ripristinaAccessoCoordinatore, impostaCalendario, rinominaCoordinatore, loginDaNome,
 };

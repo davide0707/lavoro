@@ -223,3 +223,7 @@ dialog.popover.gr-pop { width: 360px; }
 .gr-ciclo { min-height: var(--h-tocco); max-width: 100%; font-weight: 600; }
 .gr-ciclo-riga { display: flex; align-items: center; gap: var(--s-2); margin-bottom: var(--s-2); }
 .gr-ciclo-riga .gr-ciclo { flex: 1; min-width: 0; }
+
+/* telefono, vista per persona: la persona scelta in cima */
+.gr-persona-scelta { display: flex; align-items: center; gap: var(--s-2); margin: var(--s-2) 0 var(--s-3); }
+.gr-persona-scelta .gr-ciclo { flex: 1; min-width: 0; }

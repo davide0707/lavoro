@@ -88,9 +88,9 @@ test('verde: i pezzi per chi sostituisce sono da 1,5 ore o da 3, e il pezzo è u
   assert.equal(P.aggiornaImpostazioni(db, admin, { ore_minime_verde: 2 }).ore_minime_verde, 2);
   assert.match(errore(() => P.aggiornaImpostazioni(db, admin, { ore_minime_verde: 2.3 })).message, /mezz'ora|mezz'ore/);
   assert.equal(errore(() => P.aggiornaImpostazioni(db, admin, { ore_minime_verde: 0 })).codice, 'VALORE_NON_VALIDO');
-  // con pezzo da 2 ore le 3 ore diventano un pezzo da 2 e un'ora che resta da decidere
+  // con pezzo da 2 ore le 3 ore diventano un pezzo da 2, e l'ora che avanza la prende la stessa persona
   const con2 = P.proposteGiorno(db, admin, d).voci[0].verde.entro_tetto;
-  assert.deepEqual(con2, { assegnazioni: [{ operatore_id: ops[1], ore: 2 }], scoperte: 1 });
+  assert.deepEqual(con2, { assegnazioni: [{ operatore_id: ops[1], ore: 3 }], scoperte: 0 });
   // con pezzo da mezz'ora si torna alla divisione fine (pezzi da 0,5 o da 1)
   P.aggiornaImpostazioni(db, admin, { ore_minime_verde: 0.5 });
   const fine = P.proposteGiorno(db, admin, d).voci[0].verde.entro_tetto.assegnazioni;
@@ -98,17 +98,17 @@ test('verde: i pezzi per chi sostituisce sono da 1,5 ore o da 3, e il pezzo è u
   assert.ok(fine.every((x) => x.ore === 0.5 || x.ore === 1));
 });
 
-test('verde: un assente con 2 ore o con 1 ora non genera pezzi strani, le ore che avanzano restano da decidere', () => {
+test('verde: un assente con 2 ore o con 1 ora: le ore che avanzano le prende una persona sola', () => {
   const { db, admin, ops, d, g, metti } = ambiente(5);
   metti(ops[0], 1, g, 'M', 'VERDE', 2);
   AS.assenzaAdmin(db, admin, { operatore_id: ops[0], data: d, tipo: 'M' });
   const due = P.proposteGiorno(db, admin, d).voci[0].verde;
-  assert.deepEqual(due.entro_tetto, { assegnazioni: [{ operatore_id: ops[1], ore: 1.5 }], scoperte: 0.5 }, '2 ore: un pezzo da 1,5 e mezz\'ora da decidere');
+  assert.deepEqual(due.entro_tetto, { assegnazioni: [{ operatore_id: ops[1], ore: 2 }], scoperte: 0 }, '2 ore: tutte a una persona');
   assert.equal(due.oltre_tetto, null);
-  // con 1 ora nessun pezzo: tutta da decidere a mano
+  // con 1 ora nessun pezzo: l'ora la prende una persona sola
   metti(ops[0], 1, g, 'M', 'VERDE', 1);
   const una = P.proposteGiorno(db, admin, d).voci[0].verde;
-  assert.deepEqual(una.entro_tetto, { assegnazioni: [], scoperte: 1 });
+  assert.deepEqual(una.entro_tetto, { assegnazioni: [{ operatore_id: ops[1], ore: 1 }], scoperte: 0 });
   // la coordinatrice può comunque decidere a mano: ore a mezz'ora, anche diverse da 1,5 o 3
   const pr = P.proposteGiorno(db, admin, d);
   P.decidiProposta(db, admin, pr.proposta_id, { azione: 'conferma', voci: [{ indice: 0, verde: [{ operatore_id: ops[1], ore: 1 }] }] });
@@ -133,4 +133,24 @@ test('griglia: con 5 linee rosse a settimana ce n\'è una ogni mattina, e l\'avv
   // con un obiettivo diverso da 5 (ufficio piccolo) non c'è l'obbligo di una rossa ogni mattina
   P.aggiornaImpostazioni(db, admin, { rosso_settimanali: 3 });
   assert.deepEqual(avvisiRossa(), []);
+});
+
+test('giretto: chi è stato coperto restituisce le ore quando manca chi l\'ha coperto', () => {
+  const { db, admin, ops, d, g, metti } = ambiente(5);
+  // il 2 ha 1,5 h di verde la mattina, il 3 ne ha 1,5 il pomeriggio
+  metti(ops[1], 1, g, 'M', 'VERDE', 1.5);
+  metti(ops[2], 1, g, 'P', 'VERDE', 1.5);
+  // la mattina manca il 2 e lo copre il 3
+  AS.assenzaAdmin(db, admin, { operatore_id: ops[1], data: d, tipo: 'M' });
+  let pr = P.proposteGiorno(db, admin, d);
+  P.decidiProposta(db, admin, pr.proposta_id, { azione: 'conferma', voci: [{ indice: 0, verde: [{ operatore_id: ops[2], ore: 1.5 }] }] });
+  // il pomeriggio manca il 3: tocca al 2 restituire, anche se ha più ore di verde degli altri
+  AS.assenzaAdmin(db, admin, { operatore_id: ops[2], data: d, tipo: 'P' });
+  pr = P.proposteGiorno(db, admin, d);
+  const voce = pr.voci.find((v) => v.operatore_assente_id === ops[2]);
+  assert.deepEqual(voce.verde.entro_tetto.assegnazioni, [{ operatore_id: ops[1], ore: 1.5, restituisce: 1.5 }]);
+  // restituito una volta, il conto è pari: la volta dopo si torna a chi ha meno ore
+  P.decidiProposta(db, admin, pr.proposta_id, { azione: 'accetta' });
+  const pari = db.prepare("SELECT COUNT(*) n FROM sostituzioni WHERE operatore_id = ? AND data = ?").get(ops[1], d).n;
+  assert.equal(pari, 1);
 });

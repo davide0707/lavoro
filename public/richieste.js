@@ -231,7 +231,7 @@ function cartaRichiesta(g) {
   chips,
   oltre.length ? h('p', { class: 'sc-nota-attenzione' }, icona('allerta'), h('span', null,
     `Supera il massimo di ${max} ${max === 1 ? 'assente' : 'assenti'} per fascia: `,
-    oltre.slice(0, 3).map((r) => `${dataFrase(r.data)} (già ${r.fasce.filter((f) => f.oltre).flatMap((f) => f.assenti).filter((n, i, a) => a.indexOf(n) === i).join(', ') || '—'})`).join('; '),
+    oltre.slice(0, 3).map((r) => `${dataFrase(r.data)} (già ${r.fasce.filter((f) => f.oltre).flatMap((f) => f.assenti).filter((n, i, a) => a.indexOf(n) === i).join(', ') || 'nessuno'})`).join('; '),
     oltre.length > 3 ? ` e altri ${oltre.length - 3} giorni` : '', '. Per approvarla serve una motivazione.')) : null,
   conIncarichi.length ? h('details', { class: 'sc-dettagli' },
     h('summary', null, 'Incarichi che lascia', icona('chevron-giu', { classe: 'sc-chevron' })),

@@ -670,3 +670,26 @@ test('nomi lunghi o con caratteri strani per i coordinatori', () => {
   for (const n of ['😀😀', 'Al', 'Ö', '   ']) assert.match(CO.loginDaNome(n), /^[a-z0-9._-]{3,40}$/, n);
   assert.equal(CO.loginDaNome('Maria De Luca'), 'mluca');
 });
+
+test('promozione: un operatore con il suo accesso diventa coordinatore relativo, con lo stesso nome utente e la stessa password', () => {
+  const { db, lim, ass, ops, operatore, entra } = ambiente({ relativo: null });
+  const op = operatore(0);
+  operatore(1);
+  // chi non ha ancora l'accesso si invita da «Coordinatori»
+  assert.equal(codiceErrore(() => CO.promuoviOperatore(db, ass(), ops[3])), 'SENZA_ACCESSO');
+  const r = CO.promuoviOperatore(db, ass(), ops[0]);
+  assert.equal(r.login, 'op1');
+  assert.ok(!op(), 'chi era dentro da operatore deve rientrare');
+  assert.deepEqual({ ...db.prepare("SELECT ruolo, livello, nome, operatore_id FROM utenti WHERE login = 'op1'").get() },
+    { ruolo: 'admin', livello: 'relativo', nome: 'Operatore 1', operatore_id: ops[0] });
+  // rientra con la stessa password e deve attivare la verifica a due passaggi
+  assert.equal(A.login(db, { login: 'op1', password: PW }, lim, '3.3.3.3').mfa, 'da_configurare');
+  const nuovo = entra('op1');
+  assert.equal(nuovo().livello, 'relativo');
+  assert.ok(nuovo().in_calendario, 'resta nei turni');
+  // un secondo relativo no, e il relativo non può promuovere nessuno
+  assert.equal(codiceErrore(() => CO.promuoviOperatore(db, ass(), ops[1])), 'LIMITE_COORDINATORI');
+  assert.equal(codiceErrore(() => CO.promuoviOperatore(db, nuovo(), ops[1])), 'SOLO_COORDINATORE_ASSOLUTO');
+  assert.equal(codiceErrore(() => CO.promuoviOperatore(db, ass(), ops[0])), 'GIA_COORDINATORE');
+  assert.ok(db.prepare("SELECT 1 FROM registro WHERE azione = 'operatore_promosso'").get());
+});

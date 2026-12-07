@@ -125,9 +125,13 @@ test('verde: la ripartizione delle ore non perde né inventa mezze ore, usa solo
     const r = proponiVerde(ore, presenti, tetto, pezzo);
     const dato = r.entro_tetto.assegnazioni.reduce((s, x) => s + aMezzeOre(x.ore), 0);
     const ctx = JSON.stringify({ ore, tetto, pezzo, presenti });
-    // ogni pezzo è di un pezzo piccolo o del doppio, mai altro, e nessuna persona compare due volte
+    // ognuno prende un pezzo piccolo o il doppio; le ore che non fanno un pezzo le prende una persona sola, intere.
+    // Nessuna persona compare due volte
+    const avanzo = aMezzeOre(ore) % aMezzeOre(pezzo);
     for (const lista of [r.entro_tetto.assegnazioni, r.oltre_tetto?.assegnazioni ?? []]) {
-      for (const x of lista) assert.ok(x.ore === pezzo || x.ore === pezzo * 2, `pezzo diverso da ${pezzo} o ${pezzo * 2}: ${ctx}`);
+      const diversi = lista.filter((x) => x.ore !== pezzo && x.ore !== pezzo * 2);
+      assert.ok(diversi.length <= 1, `avanzo diviso tra più persone: ${ctx}`);
+      for (const x of diversi) assert.ok([0, 1, 2].some((k) => aMezzeOre(x.ore) === k * aMezzeOre(pezzo) + avanzo), `pezzo strano ${x.ore}: ${ctx}`);
       assert.equal(new Set(lista.map((x) => x.operatore_id)).size, lista.length, `doppioni: ${ctx}`);
     }
     // non si perdono ore: quello che si dà più quello che resta fa il totale
@@ -136,10 +140,9 @@ test('verde: la ripartizione delle ore non perde né inventa mezze ore, usa solo
       const base = presenti.find((p) => p.id === x.operatore_id).oreSettimana;
       assert.ok(base + x.ore <= tetto + 1e-9, `tetto superato: ${ctx}`);
     }
-    // l'avanzo che non entra in pezzi (la mezz'ora di 2 ore) resta sempre da decidere; il resto sono pezzi interi non dati
-    const avanzo = aMezzeOre(ore) % aMezzeOre(pezzo);
-    const nonDati = aMezzeOre(r.entro_tetto.scoperte) - avanzo;
-    assert.ok(nonDati >= 0 && nonDati % aMezzeOre(pezzo) === 0, `pezzi non dati sbagliati: ${ctx}`);
+    // quello che resta scoperto sono pezzi interi non dati, più l'avanzo se nessuno ha spazio per prenderlo
+    const nonDati = aMezzeOre(r.entro_tetto.scoperte);
+    assert.ok([0, avanzo].some((a) => nonDati - a >= 0 && (nonDati - a) % aMezzeOre(pezzo) === 0), `pezzi non dati sbagliati: ${ctx}`);
     // se entro il tetto restano pezzi da dare, la versione oltre il tetto ne copre di più senza superare le ore
     if (nonDati > 0 && n > 0 && r.oltre_tetto) {
       const oltre = r.oltre_tetto.assegnazioni.reduce((s, x) => s + aMezzeOre(x.ore), 0);

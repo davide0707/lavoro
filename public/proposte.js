@@ -163,6 +163,8 @@ function cartaVoce(v, i, r, onChange) {
   }
   const metti = (assegnazioni) => righe.replaceChildren(...assegnazioni.map((a) => rigaVerde(a.operatore_id, a.ore)));
   const proposta = haVerde ? v.verde.entro_tetto.assegnazioni : [];
+  // giretto: chi restituisce ore all'assente
+  const restituisce = new Map([...proposta, ...(v.verde?.oltre_tetto?.assegnazioni ?? [])].filter((a) => a.restituisce).map((a) => [a.operatore_id, a.restituisce]));
   const stessaProposta = () => {
     const ora = [...righe.children].map((rg) => rg.leggi());
     return ora.length === proposta.length && ora.every((x, k) => x.operatore_id === proposta[k].operatore_id && x.ore === proposta[k].ore);
@@ -188,7 +190,7 @@ function cartaVoce(v, i, r, onChange) {
 
   const spiega = {
     VERDE: v.ore
-      ? `Da coprire: ${numIt(v.ore)} h di numero verde, a pezzi da ${numIt(minimo)} h o da ${numIt(minimo * 2)} h. Nessuno supera ${numIt(tetto)} h di verde a settimana.${Math.round(v.ore * 2) % Math.round(minimo * 2) ? ' Le ore che avanzano le scegli tu.' : ''}`
+      ? `Da coprire: ${numIt(v.ore)} h di numero verde, a pezzi da ${numIt(minimo)} h o da ${numIt(minimo * 2)} h. Nessuno supera ${numIt(tetto)} h di verde a settimana.${Math.round(v.ore * 2) % Math.round(minimo * 2) ? ' Le ore che avanzano le prende una persona sola.' : ''}`
       : 'Nella griglia questo verde non ha ore indicate: scegli tu chi lo fa e per quante ore, oppure lascialo scoperto.',
     'VERDE ROSSO': `${v.ore ? `Da coprire: ${numIt(v.ore)} h di verde` : 'Ore di verde non indicate nella griglia'}, più la linea rossa. La linea rossa non si divide: la prende una sola persona, con le sue ore di verde.`,
     RECEPTION: 'Il programma propone chi ha fatto meno reception in questo ciclo.',
@@ -240,7 +242,7 @@ function cartaVoce(v, i, r, onChange) {
         let tot = 0;
         const viste = new Set();
         for (const x of lette) {
-          x.rg.nota.textContent = '';
+          x.rg.nota.textContent = ''; x.rg.nota.classList.remove('info');
           x.rg.classList.remove('sc-errata');
           if (!(x.ore > 0) || Math.abs(Math.round(x.ore * 2) / 2 - x.ore) > 1e-9) { errore = true; x.rg.classList.add('sc-errata'); x.rg.nota.textContent = 'Scrivi le ore a mezz\'ora: 0,5 · 1 · 1,5 …'; continue; }
           if (viste.has(x.operatore_id)) { errore = true; x.rg.classList.add('sc-errata'); x.rg.nota.textContent = 'Questa persona è già nell\'elenco.'; continue; }
@@ -248,7 +250,11 @@ function cartaVoce(v, i, r, onChange) {
           tot += x.ore; parti += 1;
           const dopo = carico(x.operatore_id) + x.ore;
           if (dopo > tetto) x.rg.nota.textContent = `Supera il limite: arriva a ${numIt(dopo)} h in settimana.`;
-          else if (v.tipo === 'VERDE' && x.ore !== minimo && x.ore !== minimo * 2) x.rg.nota.textContent = `Di solito ${numIt(minimo)} h o ${numIt(minimo * 2)} h.`;
+          else if (restituisce.has(x.operatore_id)) {
+            x.rg.nota.textContent = `Restituisce ${numIt(restituisce.get(x.operatore_id))} h a ${v.assente} (giretto).`;
+            x.rg.nota.classList.add('info');
+          }
+          else if (v.tipo === 'VERDE' && x.ore !== minimo && x.ore !== minimo * 2 && !proposta.some((a) => a.operatore_id === x.operatore_id && a.ore === x.ore)) x.rg.nota.textContent = `Di solito ${numIt(minimo)} h o ${numIt(minimo * 2)} h.`;
         }
         if (v.tipo === 'VERDE ROSSO' && persona?.value && lette.some((x) => x.ore > 0 && x.operatore_id !== Number(persona.value))) avvisi.push('Le ore di verde vanno a una persona diversa da chi prende la linea rossa: di solito si danno insieme.');
         const manca = v.ore ? v.ore - tot : 0;

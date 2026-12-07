@@ -116,7 +116,7 @@ nella risposta di `/api/accesso`). Errori: `400 INVITO_NON_VALIDO` (sbagliato, u
 `invito_scade` = c'è un codice per ridare l'accesso non ancora usato (scade a quell'ora). `inviti` = inviti per un **nuovo** relativo non ancora usati.
 L'elenco è in ordine: assoluto, relativi attivi, relativi disattivati.
 
-#### `POST /api/coordinatori/inviti` — invitare il relativo
+#### `POST /api/coordinatori/inviti`: invitare il relativo
 
 ```json
 // richiesta: calendario = "fuori" (predefinito) | "nuovo" (entra nei turni quando si registra) | "esistente" (è già nella griglia)
@@ -131,11 +131,11 @@ L'elenco è in ordine: assoluto, relativi attivi, relativi disattivati.
 - Errori: `400 DATI_NON_VALIDI`, `400 LOGIN_NON_VALIDO`, `409 LOGIN_USATO`, `404 OPERATORE_INESISTENTE`, `409 OPERATORE_GIA_COLLEGATO`,
   `409 LIMITE_COORDINATORI` (`{ "massimo": 1, "attivi": ["Rita Bassi"] }`).
 
-#### `DELETE /api/coordinatori/inviti/:id` — annullare un invito non usato
+#### `DELETE /api/coordinatori/inviti/:id`: annullare un invito non usato
 
 Risposta `{ "ok": true }`; `404 NON_TROVATO` se è già usato o scaduto.
 
-#### `POST /api/coordinatori/:id/attivo` — disattivare o riattivare il relativo
+#### `POST /api/coordinatori/:id/attivo`: disattivare o riattivare il relativo
 
 ```json
 { "attivo": false }
@@ -146,7 +146,7 @@ Risposta `{ "ok": true }`; `404 NON_TROVATO` se è già usato o scaduto.
 `decisioni_tolte` = sostituzioni future che doveva fare e che tornano da decidere (stesso formato della disattivazione di un operatore).
 Errori: `409 COORDINATORE_ASSOLUTO` (l'assoluto non si disattiva), `409 LIMITE_COORDINATORI` (riattivare con un altro relativo già attivo), `404 NON_TROVATO`.
 
-#### `POST /api/coordinatori/:id/accesso` — ridare l'accesso al relativo
+#### `POST /api/coordinatori/:id/accesso`: ridare l'accesso al relativo
 
 Corpo vuoto `{}`. Risposta `{ "codice": "…", "login": "rbassi", "scade_il": … }`. Quando la persona lo usa in `/api/registrazione`
 sceglie una nuova password **e rifà la verifica a due passaggi** (telefono perso); le sue sessioni si chiudono. Vale solo l'ultimo codice.
@@ -166,10 +166,19 @@ L'assoluto che perde password o telefono si ripristina da terminale: `ADMIN_LOGI
 `incarichi_in_griglia` = quante celle della griglia ha ancora (restano scritte ma non valgono finché è fuori: conviene dirlo).
 Errori: `409 ASSOLUTO_FUORI_DAI_TURNI`, `409 COORDINATORE_DISATTIVATO`, `403 SOLO_COORDINATORE_ASSOLUTO` (relativo su un altro coordinatore), `400 DATI_NON_VALIDI`.
 
-#### `PUT /api/coordinatori/:id` — nome da mostrare (assoluto per tutti, relativo solo per sé)
+#### `PUT /api/coordinatori/:id`: nome da mostrare (assoluto per tutti, relativo solo per sé)
 
 ```json
 { "nome": "Rita Bassi" }   →   { "ok": true, "nome": "Rita Bassi" }
+```
+
+#### `POST /api/operatori/:id/promuovi`: un operatore con il suo accesso diventa relativo (solo l'assoluto)
+
+Tiene nome utente e password e resta nei turni; le sue sessioni si chiudono e alla prossima entrata attiva la verifica a due passaggi.
+Errori: `SENZA_ACCESSO` (non si è ancora registrato: si invita da «Coordinatori»), `GIA_COORDINATORE`, `OPERATORE_DISATTIVATO`, `LIMITE_COORDINATORI`.
+
+```json
+{}   →   { "ok": true, "login": "op3" }
 ```
 
 ### Assenze e richieste
@@ -208,7 +217,7 @@ l'operatore riceve l'avviso `assenza_annullata`. Il testo salvato come risposta 
   "deciso_da_nome": "Rita Bassi", "deciso_da_livello": "relativo", "motivazione": null, "del_coordinatore_relativo": false }
 ```
 
-#### `GET /api/richieste` — da decidere (come prima, con due campi in più)
+#### `GET /api/richieste`: da decidere (come prima, con due campi in più)
 
 ```json
 { "id": 140, "operatore_id": 16, "nome": "Rita Bassi", "data": "2026-12-11", "tipo": "GIORNO", "motivo": "Ferie", "gruppo": 140,
@@ -220,7 +229,7 @@ l'operatore riceve l'avviso `assenza_annullata`. Il testo salvato come risposta 
 proprie). Suggerimento: per il relativo mostrarle a parte («la decide il coordinatore assoluto») e non contarle nel numero da decidere;
 per l'assoluto evidenziarle.
 
-#### `GET /api/richieste?decise=1[&giorni=30]` — già decise (ultimi N giorni, al massimo 500, la più recente per prima)
+#### `GET /api/richieste?decise=1[&giorni=30]`: già decise (ultimi N giorni, al massimo 500, la più recente per prima)
 
 ```json
 { "id": 121, "operatore_id": 3, "nome": "Op 1", "data": "2026-12-07", "tipo": "GIORNO", "stato": "approvata", "esito": "approvata",
@@ -230,7 +239,7 @@ per l'assoluto evidenziarle.
 
 `esito`: `approvata` | `rifiutata` | `annullata` (annullata da un coordinatore dopo). Le richieste ritirate da chi le aveva fatte non ci sono.
 
-#### `POST /api/richieste/:id` — decidere
+#### `POST /api/richieste/:id`: decidere
 
 Corpo e risposta come prima. Errori nuovi:
 
@@ -300,22 +309,22 @@ allo stesso livello di `errore` (per esempio `deciso_da_nome`), non dentro un og
 
 | HTTP | `errore` | Quando | Campi in più |
 | --- | --- | --- | --- |
-| 403 | `SOLO_COORDINATORE_ASSOLUTO` | azione riservata all'assoluto, o il relativo sulle proprie assenze | — |
-| 403 | `FUORI_DAL_CALENDARIO` | il relativo fuori dai turni usa una funzione da operatore | — |
-| 403 | `NON_AUTORIZZATO` | ruolo sbagliato (operatore su funzioni del coordinamento, assoluto su funzioni da operatore) | — |
+| 403 | `SOLO_COORDINATORE_ASSOLUTO` | azione riservata all'assoluto, o il relativo sulle proprie assenze | - |
+| 403 | `FUORI_DAL_CALENDARIO` | il relativo fuori dai turni usa una funzione da operatore | - |
+| 403 | `NON_AUTORIZZATO` | ruolo sbagliato (operatore su funzioni del coordinamento, assoluto su funzioni da operatore) | - |
 | 409 | `GIA_DECISA` | la richiesta è già stata decisa (o annullata) | `stato`, `deciso_da_nome`, `deciso_da_livello`, `deciso_il` |
 | 409 | `RICHIESTA_RITIRATA` | chi l'aveva fatta l'ha ritirata | `stato: "ritirata"` |
 | 409 | `LIMITE_COORDINATORI` | c'è già un relativo attivo | `massimo`, `attivi` (nomi) |
-| 409 | `LOGIN_USATO` | nome utente già usato da un account, da un operatore o da un altro invito | — |
-| 400 | `LOGIN_NON_VALIDO` | nome utente scritto male | — |
-| 409 | `OPERATORE_GIA_COLLEGATO` | la persona dei turni scelta ha già un accesso | — |
-| 409 | `COORDINATORE_COLLEGATO` | invito da operatore per la riga del relativo | — |
-| 409 | `INVITO_COORDINATORE_IN_CORSO` | invito da operatore per chi ha un invito da relativo non usato | — |
-| 409 | `COORDINATORE_ASSOLUTO` | disattivare o ridare l'accesso all'assoluto dall'app | — |
-| 409 | `COORDINATORE_DISATTIVATO` | turni, accesso o riattivazione della riga di un coordinatore disattivato | — |
-| 409 | `ASSOLUTO_FUORI_DAI_TURNI` | «Partecipo ai turni» per l'assoluto | — |
-| 404 | `NON_TROVATO` | coordinatore o invito inesistente | — |
-| 409 | `ASSOLUTO_ESISTENTE` | solo da terminale: `crea-admin` con un assoluto che c'è già | — |
+| 409 | `LOGIN_USATO` | nome utente già usato da un account, da un operatore o da un altro invito | - |
+| 400 | `LOGIN_NON_VALIDO` | nome utente scritto male | - |
+| 409 | `OPERATORE_GIA_COLLEGATO` | la persona dei turni scelta ha già un accesso | - |
+| 409 | `COORDINATORE_COLLEGATO` | invito da operatore per la riga del relativo | - |
+| 409 | `INVITO_COORDINATORE_IN_CORSO` | invito da operatore per chi ha un invito da relativo non usato | - |
+| 409 | `COORDINATORE_ASSOLUTO` | disattivare o ridare l'accesso all'assoluto dall'app | - |
+| 409 | `COORDINATORE_DISATTIVATO` | turni, accesso o riattivazione della riga di un coordinatore disattivato | - |
+| 409 | `ASSOLUTO_FUORI_DAI_TURNI` | «Partecipo ai turni» per l'assoluto | - |
+| 404 | `NON_TROVATO` | coordinatore o invito inesistente | - |
+| 409 | `ASSOLUTO_ESISTENTE` | solo da terminale: `crea-admin` con un assoluto che c'è già | - |
 
 ## Migrazione del database
 

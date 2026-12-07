@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { settimanaTipo, numeroCiclo, lunediDi, giornoSettimana } = require('../src/domain/ciclo');
 const { assentiPerFascia, verificaMassimale } = require('../src/domain/assenze');
-const { proponiVerde, proponiPerConteggio } = require('../src/domain/riassegnazione');
+const { proponiVerde, proponiPerConteggio, classificaCandidati } = require('../src/domain/riassegnazione');
 const { ruotaIncarichi } = require('../src/domain/rotazione');
 
 const ANCORA = '2026-09-14';
@@ -77,20 +77,39 @@ test('verde: i pezzi sono solo da 1,5 ore o da 3, mai altro', () => {
   assert.deepEqual(come(proponiVerde(3, liberi(5), 3, 1)), [[1, 1], [2, 1], [3, 1]]);
 });
 
-test('verde: le ore che non entrano in pezzi da 1,5 restano da decidere, non si inventano pezzi diversi', () => {
-  // 2 ore: un pezzo da 1,5 e mezz'ora che resta
+test('verde: le ore che non fanno un pezzo intero le prende una persona sola', () => {
+  // 2 ore: un pezzo da 1,5 e la mezz'ora alla stessa persona
   const due = proponiVerde(2, liberi(5), 3);
-  assert.deepEqual(come(due), [[1, 1.5]]);
-  assert.equal(due.entro_tetto.scoperte, 0.5);
+  assert.deepEqual(come(due), [[1, 2]]);
+  assert.equal(due.entro_tetto.scoperte, 0);
   assert.equal(due.oltre_tetto, null);
-  // 1 ora: nessun pezzo, tutta da decidere
-  const una = proponiVerde(1, liberi(5), 3);
-  assert.deepEqual(come(una), []);
-  assert.equal(una.entro_tetto.scoperte, 1);
-  // 3,5 ore: 1,5 + 1,5 e mezz'ora che resta
+  // 1 ora: nessun pezzo, l'ora va a chi ha meno ore
+  const una = proponiVerde(1, [{ id: 1, oreSettimana: 1.5 }, { id: 2, oreSettimana: 0 }], 3);
+  assert.deepEqual(come(una), [[2, 1]]);
+  assert.equal(una.entro_tetto.scoperte, 0);
+  // 3,5 ore: 1,5 + 1,5 e la mezz'ora a uno dei due, non a una terza persona
   const tre = proponiVerde(3.5, liberi(5), 3);
-  assert.deepEqual(come(tre), [[1, 1.5], [2, 1.5]]);
-  assert.equal(tre.entro_tetto.scoperte, 0.5);
+  assert.deepEqual(come(tre), [[1, 2], [2, 1.5]]);
+  assert.equal(tre.entro_tetto.scoperte, 0);
+  // chi ha il pezzo non ha spazio per la mezz'ora: la prende un altro, intera
+  const altro = proponiVerde(2, [{ id: 1, oreSettimana: 1.5 }, { id: 2, oreSettimana: 2.5 }], 3);
+  assert.deepEqual(come(altro), [[1, 1.5], [2, 0.5]]);
+  assert.equal(altro.entro_tetto.scoperte, 0);
+  // nessuno ha spazio: la mezz'ora resta scoperta e la versione oltre il tetto la dà a chi ha il pezzo
+  const pieno = proponiVerde(2, [{ id: 1, oreSettimana: 1.5 }], 3);
+  assert.deepEqual(come(pieno), [[1, 1.5]]);
+  assert.equal(pieno.entro_tetto.scoperte, 0.5);
+  assert.deepEqual(pieno.oltre_tetto.assegnazioni.map((a) => [a.operatore_id, a.ore]), [[1, 2]]);
+});
+
+test('giretto: chi deve ore all\'assente viene prima, anche se ha più ore degli altri', () => {
+  const r = proponiVerde(1.5, [{ id: 1, oreSettimana: 0 }, { id: 2, oreSettimana: 1.5, debito: 1.5 }], 3);
+  assert.deepEqual(come(r), [[2, 1.5]]);
+  // ma non oltre il tetto: se non ha spazio tocca agli altri
+  assert.deepEqual(come(proponiVerde(1.5, [{ id: 1, oreSettimana: 0 }, { id: 2, oreSettimana: 3, debito: 1.5 }], 3)), [[1, 1.5]]);
+  // linea rossa: chi deve ore viene prima di chi ne ha fatte meno
+  const c = classificaCandidati([{ id: 1, libero: true, conteggio: 0 }, { id: 2, libero: true, conteggio: 2, debito: 1.5 }], 'rosso');
+  assert.equal(c[0].id, 2);
 });
 
 test('verde: chi è vicino al tetto non prende un pezzo che lo supererebbe', () => {

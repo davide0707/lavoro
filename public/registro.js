@@ -51,6 +51,7 @@ function descriviRegistro(azione, d) {
     coordinatore_riattivato: ['coordinatori', `Riattivato il coordinatore «${d.login ?? ''}»`],
     coordinatore_nei_turni: ['coordinatori', `${nome(d.operatore_id)} (coordinatore) partecipa ai turni${d.creato ? ' · aggiunta una riga nuova nella griglia' : ''}`],
     coordinatore_fuori_dai_turni: ['coordinatori', `${nome(d.operatore_id)} (coordinatore) non partecipa più ai turni${d.motivo === 'ripristino' ? ' · per un ripristino da file' : ''}`],
+    operatore_promosso: ['coordinatori', `${d.nome ?? d.login ?? 'Un operatore'} ora è coordinatore relativo (prima era operatore)`],
     coordinatore_rinominato: ['coordinatori', `Il coordinatore «${d.prima ?? ''}» ora si chiama «${d.dopo ?? ''}»`],
     avvisi_letti: ['assenze', `Il coordinamento ha visto ${(d.ids || []).length} ${(d.ids || []).length === 1 ? 'avviso' : 'avvisi'} di annullamento`],
     notifiche_lette: ['sostituzioni', `${nome(d.operatore_id)} ha visto ${(d.ids || []).length === 1 ? 'un avviso' : `${(d.ids || []).length} avvisi`}`],

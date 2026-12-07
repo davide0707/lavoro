@@ -388,6 +388,7 @@ function elencoDecisioni(db, da, a = da) {
 function motiviScelta(c, voce, cat) {
   const quando = voce.fascia === 'M' ? 'la mattina' : 'il pomeriggio';
   const m = [c.libero ? `libero ${quando}` : `ha già un incarico ${quando}`];
+  if (c.debito > 0) m.push(`restituisce ${String(c.debito).replace('.', ',')} h a ${voce.assente} (giretto)`);
   if (c.conosce) {
     const sett = `settimana ${c.settConosce.join(' e ')}`;
     m.push({ SPORTELLO: `conosce lo sportello (ce l'ha in ${sett})`, RECEPTION: `fa già reception (${sett})`, 'VERDE ROSSO': `fa già linea rossa (${sett})` }[voce.tipo]
@@ -479,6 +480,13 @@ function proposteGiorno(db, sess, data) {
     const inizioCiclo = aggiungiGiorni(lunediDi(imp.ancora_ciclo), ciclo * 21);
     const sostCiclo = new Map(db.prepare('SELECT operatore_id, COUNT(*) n FROM sostituzioni WHERE data BETWEEN ? AND ? GROUP BY operatore_id')
       .all(inizioCiclo, aggiungiGiorni(inizioCiclo, 20)).map((r) => [r.operatore_id, r.n]));
+    // giretto: ore di verde che uno ha fatto al posto di un altro nel ciclo. Chi è stato coperto le deve restituire
+    // quando è l'altro a mancare; a fine ciclo il conto riparte da zero
+    const fatte = new Map(db.prepare(`SELECT s.operatore_id AS chi, c.operatore_assente_id AS per, SUM(s.ore) AS ore
+       FROM sostituzioni s JOIN coperture c ON c.id = s.copertura_id
+       WHERE s.data BETWEEN ? AND ? AND s.tipo IN ('VERDE', 'VERDE ROSSO') GROUP BY s.operatore_id, c.operatore_assente_id`)
+      .all(inizioCiclo, aggiungiGiorni(inizioCiclo, 20)).map((r) => [`${r.chi}|${r.per}`, r.ore]));
+    const debito = (chi, assente) => Math.max(0, (fatte.get(`${assente}|${chi}`) ?? 0) - (fatte.get(`${chi}|${assente}`) ?? 0));
     const tutte = db.prepare('SELECT operatore_id, settimana_tipo, tipo, etichetta FROM assegnazioni').all();
     const luoghi = (t) => new Set(String(t ?? '').toLowerCase().split('/').map((x) => x.trim()).filter(Boolean));
     // settimane tipo dove ha già lo stesso incarico (stesso sportello anche solo in parte, reception, linea rossa)
@@ -500,6 +508,7 @@ function proposteGiorno(db, sess, data) {
         haSpazio: voce.tipo !== 'VERDE ROSSO' || !(voce.ore > 0) || carico.get(o.id) + voce.ore <= imp.tetto_ore_verde,
         conosce: sett.length > 0, settConosce: sett,
         conteggio: (storico.get(o.id) ?? {})[cat] ?? 0, extra: (storico.get(o.id) ?? {}).extra ?? 0,
+        debito: voce.tipo === 'VERDE ROSSO' ? debito(o.id, voce.operatore_assente_id) : 0,
         sostituzioni: sostCiclo.get(o.id) ?? 0, oreVerde: carico.get(o.id), incarichiGiorno: incarichiGiorno(o.id),
       };
     }), cat).map((c) => ({ operatore_id: c.id, nome: nome.get(c.id), libero: c.libero, conteggio: c.conteggio, motivi: motiviScelta(c, voce, cat) }));
@@ -508,7 +517,12 @@ function proposteGiorno(db, sess, data) {
       const f = base.fascia;
       const voce = { ...base };
       if (base.tipo === 'VERDE') {
-        voce.verde = proponiVerde(base.ore, presenti[f].map((o) => ({ id: o.id, oreSettimana: carico.get(o.id) })), imp.tetto_ore_verde, imp.ore_minime_verde);
+        voce.verde = proponiVerde(base.ore, presenti[f].map((o) => ({ id: o.id, oreSettimana: carico.get(o.id), debito: debito(o.id, base.operatore_assente_id) })), imp.tetto_ore_verde, imp.ore_minime_verde);
+        // chi restituisce ore all'assente lo scrivo, così si capisce perché viene prima
+        for (const x of [...voce.verde.entro_tetto.assegnazioni, ...(voce.verde.oltre_tetto?.assegnazioni ?? [])]) {
+          const d = debito(x.operatore_id, base.operatore_assente_id);
+          if (d > 0) x.restituisce = d;
+        }
       }
       if (base.tipo === 'VERDE ROSSO' || base.tipo === 'RECEPTION') {
         const cat = base.tipo === 'RECEPTION' ? 'reception' : 'rosso';

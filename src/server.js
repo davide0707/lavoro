@@ -212,6 +212,7 @@ function creaApp({ db, secure = true, hostConsentiti = null, fiduciaProxy = fals
   r('POST', '/api/coordinatori/(\\d+)/accesso', {}, ({ sess, m }) => ({ json: CO.ripristinaAccessoCoordinatore(db, sess, intero(m[1])) }));
   r('POST', '/api/coordinatori/(\\d+)/calendario', {}, ({ sess, body, m }) => ({ json: CO.impostaCalendario(db, sess, intero(m[1]), body.partecipa) }));
   r('PUT', '/api/coordinatori/(\\d+)', {}, ({ sess, body, m }) => ({ json: CO.rinominaCoordinatore(db, sess, intero(m[1]), body) }));
+  r('POST', '/api/operatori/(\\d+)/promuovi', {}, ({ sess, m }) => ({ json: CO.promuoviOperatore(db, sess, intero(m[1])) }));
   r('GET', '/api/impostazioni', {}, ({ sess }) => { AS.richiediAdmin(sess); return { json: require('./db').impostazioni(db) }; });
   r('PUT', '/api/impostazioni', {}, ({ sess, body }) => ({ json: P.aggiornaImpostazioni(db, sess, body) }));
   r('GET', '/api/griglia/(\\d)', {}, ({ sess, m }) => ({ json: P.griglia(db, sess, intero(m[1])) }));

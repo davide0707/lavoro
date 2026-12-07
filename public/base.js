@@ -479,7 +479,7 @@ function bloccoAvvisi() {
       h('strong', null, `Attenzione: ${l.length} ${l.length === 1 ? 'assenza lascia' : 'assenze lasciano'} incarichi da coprire`),
       h('span', { class: 'aiuto' }, 'L\'avviso sparisce quando decidi chi sostituisce, o di lasciare scoperto, in «Proposte del giorno».')),
     ...mostrate.map((x) => h('div', { class: `voce${x.data <= piu(oggi(), 1) ? ' urgente' : ''}` },
-      h('span', null, h('b', null, x.nome), ` non c'è ${quando(x.data)} (${assenza(x.assenze)}) — ha: ${x.incarichi.map((c) => `${descrIncarico(c)} (${c.fascia})`).join(', ')}`),
+      h('span', null, h('b', null, x.nome), ` non c'è ${quando(x.data)} (${assenza(x.assenze)}), ha: ${x.incarichi.map((c) => `${descrIncarico(c)} (${c.fascia})`).join(', ')}`),
       h('button', { onclick: () => { stato.dataProposte = x.data; apri('proposte'); } }, 'Decidi', icona('chevron-destra')))),
     l.length > mostrate.length ? h('div', { class: 'aiuto' }, `... e altre ${l.length - mostrate.length}`) : null);
 }

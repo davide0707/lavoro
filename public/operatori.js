@@ -252,6 +252,17 @@ async function riattivaOperatore(o) {
   if (await prova(() => api('POST', `/api/operatori/${o.id}/attivo`, { attivo: true }))) { messaggio(`${o.nome} è di nuovo attivo`); vistaAdmin(); }
 }
 
+// chi ha già l'accesso da operatore diventa coordinatore relativo (lo fa solo l'assoluto)
+async function promuoviOperatore(o) {
+  if (!(await conferma(`${o.nome} potrà gestire assenze, richieste e griglia come te, e resta nei turni. Se adesso è dentro il sito dovrà rientrare.`,
+    { titolo: `${o.nome} diventa coordinatore relativo?`, ok: 'Sì, fallo coordinatore' }))) return;
+  const r = await prova(() => api('POST', `/api/operatori/${o.id}/promuovi`, {}));
+  if (!r) return;
+  chiudiCassetto();
+  messaggio(`${o.nome} ora è coordinatore relativo. Entra con il nome utente «${r.login}» e la password di sempre.`);
+  vistaAdmin();
+}
+
 // scheda laterale di un operatore: accesso, dati e prossime assenze
 async function schedaOperatore(o, tr) {
   document.querySelectorAll('tr.scelta').forEach((r) => r.classList.remove('scelta'));
@@ -275,6 +286,10 @@ async function schedaOperatore(o, tr) {
   apriCassetto(o.nome,
     h('div', { class: 'pe-scheda-testa' }, avatar(o.nome), h('div', { class: 'pe-nome' }, h('strong', null, o.nome), h('span', { class: 'pe-codice' }, `codice ${o.codice}`)), pillAccesso(o)),
     h('section', { class: 'pe-blocco' }, h('h3', null, 'Accesso'), h('p', { class: 'aiuto' }, spiega), h('div', { class: 'riga' }, bottoneAccesso)),
+    // solo l'assoluto: chi ha già il suo accesso può diventare coordinatore relativo
+    stato.io?.puo_gestire_coordinatori && o.registrato && s !== 'coordinatore' ? h('section', { class: 'pe-blocco' }, h('h3', null, 'Coordinatore relativo'),
+      h('p', { class: 'aiuto' }, 'Può diventare coordinatore relativo: gestisce assenze, richieste e griglia come te e resta nei turni. Entra con lo stesso nome utente e la stessa password; la prima volta attiva la verifica a due passaggi.'),
+      h('div', { class: 'riga' }, bottone('Fai coordinatore relativo', { icona: 'persone', azione: () => promuoviOperatore(o) }))) : null,
     h('form', { class: 'pe-blocco', onsubmit: async (ev) => {
       ev.preventDefault();
       salva.disabled = true;
