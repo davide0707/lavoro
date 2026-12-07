@@ -280,6 +280,13 @@ async function sGriglia(el) {
       // se qualcosa non torna lo dico subito, altrimenti i contatori stanno in fondo
       avvisiQui.length || !quadra ? [chips, dettagliAvvisi] : null,
       h('h2', { class: 'gr-titolo-giorno' }, dataScelta ? dataLunga(dataScelta) : GIORNI[g], dataScelta && dataScelta === oggi() ? badge('oggi', 'Oggi') : null),
+      // totali del giorno scelto: ore di verde, linea rossa, reception
+      (celle || []).length ? h('div', { class: 'gr-totale-giorno', 'aria-label': 'Totali del giorno' }, ['verde', 'rosso', 'reception'].map((k) => {
+        const v = contoGiorno(totaliGiorno(celle, g), k);
+        const b = badge(v.ok ? 'neutro' : 'attesa', `${{ verde: 'Verde', rosso: 'Linea rossa', reception: 'Reception' }[k]} ${v.testo}`, v.ok ? null : 'allerta');
+        if (v.titolo) b.title = v.titolo;
+        return b;
+      })) : null,
       dataScelta && chiuso(dataScelta) ? avviso('info', 'Ufficio chiuso', chiuso(dataScelta)) : null,
       stato.operatori.length > 8 ? cerca : null,
       h('ul', { class: 'gr-elenco' }, righe), nessuno, avvisiQui.length || !quadra ? null : chips, legenda);
@@ -320,7 +327,19 @@ async function sGriglia(el) {
     : avviso('info', 'Nessun cambiamento in questa settimana', 'Non ci sono assenze con incarichi da coprire né modifiche alla settimana tipo nel periodo scelto.')) : null;
   if (barraFiltri?.classList.contains('avviso')) barraFiltri.classList.add('compatto', 'no-stampa');
 
-  tab = h('table', { id: 'tabella-griglia', class: `dati griglia${cambiamenti ? ' con-cambi' : ''}`, role: 'grid', 'aria-label': `Griglia settimana tipo ${settimanaGriglia}` },
+  // in fondo alla griglia i totali di ogni giorno: ore di verde, linee rosse e reception
+  const totali = GIORNI.map((_, g) => totaliGiorno(celle, g));
+  const rigaTotale = (nome, k) => h('tr', null,
+    h('th', { scope: 'row', 'data-png': nome }, nome),
+    totali.map((t, g) => {
+      const v = contoGiorno(t, k);
+      return h('td', { colspan: 2, class: ['num', 'inizio-giorno', v.ok ? '' : 'oltre', evidenziaOggi && g === giornoOggi ? 'oggi' : ''].filter(Boolean).join(' '),
+        'data-png': v.testo, title: v.titolo }, v.testo);
+    }),
+    h('td', { class: 'num', title: 'Totale della settimana' }, k === 'verde' ? numIt(totali.reduce((s, t) => s + t.verde, 0)) : String(totali.reduce((s, t) => s + t[k], 0))));
+  const piedeTotali = () => h('tfoot', { class: 'gr-totali' }, rigaTotale('Verde del giorno', 'verde'), rigaTotale('Linee rosse', 'rosso'), rigaTotale('Reception', 'reception'));
+
+  tab = h('table', { id: 'tabella-griglia', class:`dati griglia${cambiamenti ? ' con-cambi' : ''}`, role: 'grid', 'aria-label': `Griglia settimana tipo ${settimanaGriglia}` },
     h('caption', { class: 'solo-stampa' }, cambiamenti ? `Settimana dal ${fmt(lun)} al ${fmt(piu(lun, 4))} (settimana tipo ${settimanaGriglia}) con i cambiamenti` : `Settimana tipo ${settimanaGriglia}${lunVisto ? ` · ${settimanaGriglia === corrente ? 'questa settimana' : 'prossima volta'}: ${intervalloBreve(lunVisto)}` : ''}`),
     h('thead', null,
       h('tr', null, h('th', { rowspan: 2, scope: 'col', class: 'gr-col-nome', 'data-png': 'Operatore' }, 'Operatore'),
@@ -371,7 +390,7 @@ async function sGriglia(el) {
           return td;
         })),
         h('td', { class: `num${ore > tetto ? ' oltre' : ''}`, title: ore > tetto ? `Oltre il massimo di ${numIt(tetto)} h` : null }, ore ? numIt(ore) : '0'));
-    })));
+    })), piedeTotali());
   if (avvisiQui.length) tab.caption.append(h('span', { class: 'avvisi-stampa' }, `Attenzione: ${virgola(avvisiQui.map((a) => a.replace(`Settimana ${settimanaGriglia}: `, '')).join('; '))}`));
   // tastiera: frecce per muoversi, Invio per modificare, Canc per svuotare
   tab.addEventListener('keydown', (e) => {
@@ -724,6 +743,29 @@ function mostraDifferenze(r) {
     r.operatori_creati?.length ? avviso('ok', `Creati ${r.operatori_creati.length} operatori nuovi`, `${r.operatori_creati.slice(0, 6).join(', ')}${r.operatori_creati.length > 6 ? '…' : ''}. Puoi cambiare nomi e codici in Persone.`) : null,
     r.avvisi.length ? avviso('attenzione', 'Da controllare', r.avvisi.join(' ')) : null,
     h('div', { class: 'riga' }, h('button', { class: 'primario', onclick: () => d.close() }, 'Chiudi')));
+}
+
+// totali di un giorno della settimana tipo, solo per chi è in griglia
+function totaliGiorno(celle, g) {
+  const inGriglia = new Set(stato.operatori.map((o) => o.id));
+  const qui = (celle || []).filter((c) => c.giorno === g && inGriglia.has(c.operatore_id));
+  return {
+    verde: qui.filter((c) => c.tipo === 'VERDE' || c.tipo === 'VERDE ROSSO').reduce((t, c) => t + c.ore, 0),
+    rosso: qui.filter((c) => c.tipo === 'VERDE ROSSO').length,
+    reception: qui.filter((c) => c.tipo === 'RECEPTION').length,
+  };
+}
+
+// testo di un totale del giorno. Con 5 linee rosse (o reception) a settimana ce ne vuole una al giorno: se non è così lo scrivo.
+function contoGiorno(t, k) {
+  if (k === 'verde') return { testo: `${numIt(t.verde)} h`, ok: true };
+  const settimanali = k === 'rosso' ? stato.imp.rosso_settimanali : stato.imp.reception_settimanali;
+  const atteso = settimanali > 0 && Number.isInteger(settimanali / 5) ? settimanali / 5 : null;
+  const n = t[k];
+  const cosa = k === 'rosso' ? 'linea rossa' : 'reception';
+  if (atteso == null || n === atteso) return { testo: String(n), ok: true };
+  if (n < atteso) return { testo: `${n} · ${atteso - n === 1 ? 'manca' : `mancano ${atteso - n}`}`, ok: false, titolo: `Ci vuole ${atteso === 1 ? `una ${cosa}` : `${atteso} ${cosa}`} al giorno` };
+  return { testo: `${n} · ${n - atteso === 1 ? 'una' : n - atteso} di troppo`, ok: false, titolo: `Ci vuole ${atteso === 1 ? `una ${cosa}` : `${atteso} ${cosa}`} al giorno` };
 }
 
 // immagine della griglia: testo semplice su bianco, leggibile anche stampata

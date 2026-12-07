@@ -57,6 +57,12 @@ td.cella:hover { outline: 2px solid var(--bordo-forte); outline-offset: -2px; }
 td.cella:focus { outline: 3px solid var(--accento-testo); outline-offset: -3px; }
 td.cella.sopra { outline: 2px dashed var(--accento-testo); outline-offset: -3px; }
 td.num { text-align: center; font-weight: 650; }
+/* totali di ogni giorno in fondo alla griglia */
+table.griglia tfoot th { position: sticky; left: 0; z-index: 1; background: var(--superficie-2); color: var(--testo-2); font-size: var(--f-mini); font-weight: 700; text-align: left; }
+table.dati.griglia tfoot td.num { text-align: center; }
+table.griglia tfoot td { height: 36px; background: var(--superficie-2); font-size: var(--f-mini); }
+table.griglia tfoot tr:first-child > * { border-top: 2px solid var(--bordo-forte); }
+.gr-totale-giorno { display: flex; flex-wrap: wrap; gap: var(--s-1); margin: 0 0 var(--s-3); }
 .gr-assenza { display: flex; align-items: center; gap: var(--s-1); color: var(--testo-2); font-size: var(--f-mini); font-weight: 700; }
 .gr-assenza .icona { width: 16px; height: 16px; flex: none; }
 td.assente .contenuto { text-decoration: line-through; opacity: .65; }

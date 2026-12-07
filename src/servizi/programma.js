@@ -31,7 +31,7 @@ function elencoOperatori(db, sess, { inattivi = false } = {}) {
               (SELECT MAX(i.scade_il) FROM inviti i WHERE i.operatore_id = o.id AND i.usato_il IS NULL AND i.scade_il > ?) AS invito_scade,
               (SELECT COUNT(*) FROM assegnazioni a WHERE a.operatore_id = o.id) AS incarichi,
               (SELECT u.livello FROM utenti u WHERE u.operatore_id = o.id AND u.ruolo = 'admin') AS coordinatore
-       FROM operatori o WHERE attivo = ? ORDER BY COALESCE(posizione, 999), nome, id`
+       FROM operatori o WHERE attivo = ? ORDER BY nome COLLATE NOCASE, id`
     )
     .all(Date.now(), inattivi ? 0 : 1);
 }
@@ -323,7 +323,7 @@ function storicoCiclo(db, ciclo) {
 function riepilogoConteggi(db, sess, ciclo) {
   richiediAdmin(sess);
   const s = storicoCiclo(db, ciclo);
-  return db.prepare('SELECT id, nome FROM operatori WHERE attivo = 1 ORDER BY COALESCE(posizione,999), nome').all().map((o) => ({
+  return db.prepare('SELECT id, nome FROM operatori WHERE attivo = 1 ORDER BY nome COLLATE NOCASE, id').all().map((o) => ({
     operatore_id: o.id, nome: o.nome, ...(s.get(o.id) ?? { verde: 0, rosso: 0, reception: 0, extra: 0 }),
   }));
 }
@@ -337,7 +337,7 @@ function vociScoperte(db, data, imp) {
   const assenti = db
     .prepare(
       `SELECT a.id, a.operatore_id, a.tipo, o.nome FROM assenze a JOIN operatori o ON o.id = a.operatore_id
-       WHERE a.data = ? AND a.stato = 'approvata' AND o.attivo = 1 ORDER BY COALESCE(o.posizione, 999), o.nome, a.id`
+       WHERE a.data = ? AND a.stato = 'approvata' AND o.attivo = 1 ORDER BY o.nome COLLATE NOCASE, a.id`
     )
     .all(data);
   const decise = new Set(db.prepare('SELECT fascia, operatore_assente_id FROM coperture WHERE data = ?').all(data).map((c) => `${c.operatore_assente_id}|${c.fascia}`));
@@ -375,7 +375,7 @@ function elencoDecisioni(db, da, a = da) {
     .prepare('SELECT s.id, s.copertura_id, s.operatore_id, s.tipo, s.ore, o.nome FROM sostituzioni s JOIN operatori o ON o.id = s.operatore_id WHERE s.data BETWEEN ? AND ? AND s.copertura_id IS NOT NULL ORDER BY s.id')
     .all(da, a);
   return db
-    .prepare('SELECT c.*, o.nome AS assente FROM coperture c JOIN operatori o ON o.id = c.operatore_assente_id WHERE c.data BETWEEN ? AND ? ORDER BY c.data, c.fascia, COALESCE(o.posizione, 999), o.nome')
+    .prepare('SELECT c.*, o.nome AS assente FROM coperture c JOIN operatori o ON o.id = c.operatore_assente_id WHERE c.data BETWEEN ? AND ? ORDER BY c.data, c.fascia, o.nome COLLATE NOCASE')
     .all(da, a)
     .map((c) => ({
       id: c.id, data: c.data, assente: c.assente, operatore_assente_id: c.operatore_assente_id, fascia: c.fascia, tipo: c.tipo, etichetta: c.etichetta, esito: c.esito,
@@ -455,7 +455,7 @@ function proposteGiorno(db, sess, data) {
     for (const a of db.prepare("SELECT operatore_id, tipo FROM assenze WHERE data = ? AND stato = 'approvata'").all(data)) {
       for (const f of fasceDi(a.tipo)) assentiFascia[f].add(a.operatore_id);
     }
-    const operatori = db.prepare('SELECT id, nome FROM operatori WHERE attivo = 1 ORDER BY COALESCE(posizione, 999), nome').all();
+    const operatori = db.prepare('SELECT id, nome FROM operatori WHERE attivo = 1 ORDER BY nome COLLATE NOCASE, id').all();
     const nome = new Map(operatori.map((o) => [o.id, o.nome]));
     const celleGiorno = db.prepare('SELECT * FROM assegnazioni WHERE settimana_tipo = ? AND giorno = ?').all(sett, g);
     const sostGiorno = db.prepare('SELECT operatore_id, fascia, tipo FROM sostituzioni WHERE data = ?').all(data);

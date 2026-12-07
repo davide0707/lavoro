@@ -1,4 +1,6 @@
 'use strict';
+// i giorni di prova saltano sabato, domenica e le feste (l'8 dicembre l'ufficio è chiuso)
+const { nomeFestivo } = require('../src/domain/festivi');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { apri } = require('../src/db');
@@ -97,7 +99,7 @@ test('flusso completo via HTTP: invito, assenza, massimale, autorizzazione solo 
     return c;
   };
   const o1 = await registra(ids[0], 1), o2 = await registra(ids[1], 2);
-  const d = new Date(); d.setUTCDate(d.getUTCDate() + 1); while ([0, 6].includes(d.getUTCDay())) d.setUTCDate(d.getUTCDate() + 1);
+  const d = new Date(); d.setUTCDate(d.getUTCDate() + 1); while ([0, 6].includes(d.getUTCDay()) || nomeFestivo(d.toISOString().slice(0, 10))) d.setUTCDate(d.getUTCDate() + 1);
   const data = d.toISOString().slice(0, 10);
   // ogni richiesta parte "in attesa" e vuole un motivo
   assert.equal((await o1('POST', '/api/assenze', { data, tipo: 'GIORNO' })).j.errore, 'MOTIVO_OBBLIGATORIO');

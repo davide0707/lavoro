@@ -1,4 +1,6 @@
 'use strict';
+// i giorni di prova saltano sabato, domenica e le feste (l'8 dicembre l'ufficio è chiuso)
+const { nomeFestivo } = require('../src/domain/festivi');
 // regole del verde e della linea rossa quando qualcuno è assente: il verde non si divide in pezzi troppo piccoli,
 // la linea rossa (con le sue ore di verde) va a una persona sola, e c'è una linea rossa ogni mattina
 const test = require('node:test');
@@ -12,7 +14,7 @@ const { LimitatoreTentativi, codiceTotp } = require('../src/sicurezza');
 
 const PW = 'ViolinoRosso4719';
 const errore = (fn) => { try { fn(); } catch (e) { return e; } return null; };
-const domani = () => { const d = new Date(); d.setUTCDate(d.getUTCDate() + 1); while ([0, 6].includes(d.getUTCDay())) d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); };
+const domani = () => { const d = new Date(); d.setUTCDate(d.getUTCDate() + 1); while ([0, 6].includes(d.getUTCDay()) || nomeFestivo(d.toISOString().slice(0, 10))) d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); };
 
 // n operatori e un giorno di domani che cade nella settimana tipo 1
 function ambiente(n) {

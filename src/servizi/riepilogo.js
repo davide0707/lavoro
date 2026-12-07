@@ -33,7 +33,7 @@ function riepilogoMensile(db, sess, mese) {
   }
   const chiuso = new Set(chiusi.map((x) => x.data));
 
-  const operatori = db.prepare('SELECT id, nome FROM operatori WHERE attivo = 1 ORDER BY COALESCE(posizione, 999), nome, id').all();
+  const operatori = db.prepare('SELECT id, nome FROM operatori WHERE attivo = 1 ORDER BY nome COLLATE NOCASE, id').all();
   const righe = new Map(operatori.map((o) => [o.id, { operatore_id: o.id, nome: o.nome, ...vuoto(), assenza_giorni: 0, assenze: [], elenco_sostituzioni: [] }]));
 
   // assenze approvate del mese (le richieste in attesa non le conto)

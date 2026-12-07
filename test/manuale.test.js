@@ -198,3 +198,13 @@ test('da zero senza Excel: operatori e incarichi a mano arrivano fino ad assenze
 
   assert.deepEqual(verificaRegistro(db), { ok: true });
 });
+
+test('le persone sono in ordine alfabetico, qualunque sia la posizione nell\'Excel', () => {
+  const { db, admin } = nuovo();
+  for (const [nome, posizione] of [['Zeno Bianchi', 1], ['anna Rossi', 3], ['Marco Verdi', 2], ['Bruno Neri', undefined]]) {
+    P.creaOperatore(db, admin, { nome, codice: nome.split(' ')[0].toLowerCase(), posizione });
+  }
+  const atteso = ['anna Rossi', 'Bruno Neri', 'Marco Verdi', 'Zeno Bianchi'];
+  assert.deepEqual(P.elencoOperatori(db, admin).map((o) => o.nome), atteso);
+  assert.deepEqual(P.riepilogoConteggi(db, admin, 0).map((o) => o.nome), atteso);
+});

@@ -356,7 +356,7 @@ async function elencoOperatori(el) {
   const chiaviFiltri = Object.keys(NOMI).filter((k) => k === 'tutti' || numero(k));
   if (!chiaviFiltri.includes(stato.filtroOperatori)) stato.filtroOperatori = 'tutti';
 
-  // posizioni uguali: l'ordine nell'Excel e nelle liste diventa ambiguo
+  // posizioni uguali: nell'Excel non si capisce più chi è «OPERATORE n»
   const perPosizione = new Map();
   for (const o of attivi) if (o.posizione != null) perPosizione.set(o.posizione, [...(perPosizione.get(o.posizione) ?? []), o]);
   const doppie = [...perPosizione].filter(([, l]) => l.length > 1);
@@ -381,7 +381,7 @@ async function elencoOperatori(el) {
   for (const o of attivi) righe.set(o.id, costruisciRiga(o, false));
   for (const o of inattivi) righe.set(o.id, costruisciRiga(o, true));
 
-  // ordine: nessuno = quello del server (per posizione)
+  // ordine: nessuno = quello del server (per nome)
   let ordine = null;
   const grado = { da_invitare: 0, invitato: 1, reimposta: 2, attivo: 3, coordinatore: 4 };
   const confronta = (a, b) => (ordine.chiave === 'accesso' ? (grado[statoAccesso(a)] ?? 9) - (grado[statoAccesso(b)] ?? 9) : 0) || a.nome.localeCompare(b.nome, 'it');
@@ -437,7 +437,7 @@ async function elencoOperatori(el) {
   aggiungi(el,
     h('p', { class: 'pe-sintesi' }, sintesi),
     doppie.length ? avviso('attenzione', doppie.length === 1 ? 'Due operatori hanno la stessa posizione' : 'Alcuni operatori hanno la stessa posizione',
-      `La posizione decide l'ordine nelle liste e nell'Excel: conviene che sia diversa per ognuno. Posizione ${doppie[0][0]}: ${doppie[0][1].map((o) => o.nome).join(', ')}${doppie.length > 1 ? `, e altre ${doppie.length - 1}` : ''}.`,
+      `La posizione collega ognuno alla sua riga «OPERATORE n» del file Excel: conviene che sia diversa per ognuno. Posizione ${doppie[0][0]}: ${doppie[0][1].map((o) => o.nome).join(', ')}${doppie.length > 1 ? `, e altre ${doppie.length - 1}` : ''}.`,
       doppie[0][1].map((o) => bottone(`Correggi ${o.nome}`, { classe: 'piccolo', azione: () => schedaOperatore(o, righe.get(o.id)) }))) : null,
     h('div', { class: 'pe-strumenti' }, h('div', { class: 'pe-ricerca' }, icona('cerca'), campoRicerca), selezione, filtri),
     invitaTutti, elenco, nessuno, piede,

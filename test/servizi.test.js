@@ -1,4 +1,6 @@
 'use strict';
+// i giorni di prova saltano sabato, domenica e le feste (l'8 dicembre l'ufficio è chiuso)
+const { nomeFestivo } = require('../src/domain/festivi');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { apri, verificaRegistro } = require('../src/db');
@@ -9,9 +11,8 @@ const X = require('../src/servizi/excel');
 const { LimitatoreTentativi, codiceTotp } = require('../src/sicurezza');
 
 const { aggiungiGiorni } = require('../src/domain/ciclo');
-const { nomeFestivo } = require('../src/domain/festivi');
 const PW = 'ViolinoRosso4719';
-const domani = () => { const d = new Date(); d.setUTCDate(d.getUTCDate() + 1); while ([0, 6].includes(d.getUTCDay())) d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); };
+const domani = () => { const d = new Date(); d.setUTCDate(d.getUTCDate() + 1); while ([0, 6].includes(d.getUTCDay()) || nomeFestivo(d.toISOString().slice(0, 10))) d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); };
 
 function ambiente(nOperatori = 6) {
   const db = apri(':memory:');
@@ -390,16 +391,16 @@ test('avvisi: la coordinatrice sa quando un operatore annulla un\'assenza o riti
 
 test('operatori: si vede l\'invito in sospeso e si può togliere dalla rotazione', () => {
   const { db, admin, adminId, ops } = ambiente(2);
-  assert.equal(P.elencoOperatori(db, admin)[0].invito_scade, null);
+  assert.equal(P.elencoOperatori(db, admin).find((o) => o.id === ops[0]).invito_scade, null);
   A.creaInvito(db, adminId, ops[0]);
-  assert.ok(P.elencoOperatori(db, admin)[0].invito_scade > Date.now());
-  assert.equal(P.elencoOperatori(db, admin)[1].invito_scade, null);
+  assert.ok(P.elencoOperatori(db, admin).find((o) => o.id === ops[0]).invito_scade > Date.now());
+  assert.equal(P.elencoOperatori(db, admin).find((o) => o.id === ops[1]).invito_scade, null);
   P.aggiornaOperatore(db, admin, ops[0], { nome: 'Operatore 1', posizione: 1, in_rotazione: false });
-  assert.equal(P.elencoOperatori(db, admin)[0].in_rotazione, 0);
+  assert.equal(P.elencoOperatori(db, admin).find((o) => o.id === ops[0]).in_rotazione, 0);
   assert.equal(codiceErrore(() => P.aggiornaOperatore(db, admin, ops[0], { nome: 'Operatore 1', posizione: 1, in_rotazione: 'no' })), 'DATI_NON_VALIDI');
   // senza il campo la rotazione resta com'è
   P.aggiornaOperatore(db, admin, ops[0], { nome: 'Operatore Uno', posizione: 1 });
-  assert.equal(P.elencoOperatori(db, admin)[0].in_rotazione, 0);
+  assert.equal(P.elencoOperatori(db, admin).find((o) => o.id === ops[0]).in_rotazione, 0);
 });
 
 test('database di una versione precedente: le colonne nuove vengono aggiunte all\'apertura', () => {

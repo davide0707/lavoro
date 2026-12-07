@@ -221,7 +221,7 @@ function modello(righe = 15) {
 }
 
 function esporta(db) {
-  const operatori = db.prepare('SELECT * FROM operatori WHERE attivo = 1 ORDER BY COALESCE(posizione, 999), nome').all();
+  const operatori = db.prepare('SELECT * FROM operatori WHERE attivo = 1 ORDER BY nome COLLATE NOCASE, id').all();
   const fogli = [];
   for (let s = 1; s <= 3; s++) {
     const celle = new Map();

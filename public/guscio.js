@@ -89,7 +89,8 @@ async function vistaAdmin() {
   const corpo = h('div', { class: 'pannello' });
   const f = { griglia: sGriglia, richieste: sRichieste, proposte: sProposte, rotazione: sRotazione, riepilogo: sRiepilogo, operatori: sOperatori, impostazioni: sImpostazioni, registro: sRegistro, turni: typeof sMieiTurni === 'function' ? sMieiTurni : null }[sezione];
   await f(corpo);
-  const primo = corpo.querySelector(':scope > h2');
+  // il titolo del giorno della griglia sul telefono resta: dice a quale giorno si riferiscono blocchi e totali
+  const primo = corpo.querySelector(':scope > h2:not(.gr-titolo-giorno)');
   if (primo && primo.textContent.length < 40) primo.remove();
   // richieste da approvare: avviso in cima a ogni schermata, con il motivo
   mostra(testata(), h('div', { id: 'banner-richieste' }), corpo);
